@@ -59,7 +59,9 @@ const onConflict: Record<string, (columns: string[]) => string> = {
   users: (columns) =>
     ` ON CONFLICT(id) DO UPDATE SET ${columns
       .filter((c) => c !== 'id')
-      .map((c) => (c === 'is_admin' ? 'is_admin = max(is_admin, excluded.is_admin)' : `${c} = excluded.${c}`))
+      .map((c) =>
+        c === 'is_admin' ? 'is_admin = max(is_admin, excluded.is_admin)' : `${c} = excluded.${c}`,
+      )
       .join(', ')}`,
   oauth_accounts: () => ' ON CONFLICT DO NOTHING',
   profiles: () => ' ON CONFLICT DO NOTHING',
