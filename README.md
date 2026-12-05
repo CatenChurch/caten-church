@@ -1,6 +1,6 @@
 # Caten Church
 
-茄典教會網站 <https://caten-church.org/> 的 Cloudflare 重寫版（進行中）。正式站目前仍是 `master` 分支的 Rails 版本，跑在 Heroku。
+茄典教會網站 <https://caten-church.org/>（Cloudflare Workers 版）。原 `master` 分支的 Rails 版本留在 Heroku 作為觀察期備援。
 
 ## 技術
 
@@ -40,12 +40,12 @@ pnpm format
 - [x] 公開頁面：首頁、關於我們、聚會與交通、奉獻、隱私條款、週報（含 PDF）
 - [x] 從 Heroku 匯入正式資料與 350 份週報 PDF（2026-11-17 首次匯入，2026-12-05 同步）
 - [x] OAuth 登入與會員中心：個人資料、登入方式（可綁定多種）。Google、LINE 已上線；Facebook 見下方
-- [x] 每月 25 號寄下月壽星名單給管理員（SendGrid 金鑰已設定；還沒實際寄過信）
+- [x] 每月 25 號寄下月壽星名單給管理員（SendGrid 金鑰與收信於 2026-12-05 實測通過）
 - [x] 後台：會友（搜尋、檢視、編輯、匯出 CSV、設為管理員、合併重複帳號）、週報管理（PDF 上傳到 R2，上限 10 MB）、站台設定（含修改紀錄與 logo、favicon、頁首背景圖上傳）
 - [x] `sitemap.xml`、`robots.txt`、Google Search Console 驗證網址
-- [x] 正式的 D1 與 R2（亞太區），部署在 https://beta.caten-church.org
+- [x] 正式的 D1 與 R2（亞太區）
+- [x] 切換 `caten-church.org`（2026-12-05 上線，含 Always Use HTTPS 與 `www` 301 轉址；移除 `beta.caten-church.org`）
 - [ ] Facebook 登入：Meta 自 2024-06 起限制此 app 的 API（資料使用情形檢查逾期、商家未驗證），`wrangler.jsonc` 的 `FACEBOOK_LOGIN: "off"` 先隱藏按鈕；恢復後刪掉這個變數再部署
-- [ ] 切換 caten-church.org
 
 不重寫的功能：密碼登入、活動（含報名）、小組（含小組回報）、LINE 與 Messenger 聊天機器人。
 
