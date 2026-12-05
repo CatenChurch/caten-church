@@ -68,7 +68,8 @@ describe('site settings', () => {
   });
 
   it('shows a social link only when its address is set', async () => {
-    const links = (html: string) => html.match(/href="https:\/\/www\.threads\.com\/@caten_church"/g);
+    const links = (html: string) =>
+      html.match(/href="https:\/\/www\.threads\.com\/@caten_church"/g);
     // Home: button + footer; contact: list + footer
     expect(links(await (await get('/')).text())).toHaveLength(2);
     expect(links(await (await get('/contact')).text())).toHaveLength(2);
