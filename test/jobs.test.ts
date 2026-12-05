@@ -1,8 +1,8 @@
 import { env } from 'cloudflare:test';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { profiles, users } from '../src/db/schema';
 import { sendBirthdayList } from '../src/jobs';
-import { sendGridSender, type Mail } from '../src/mail';
+import { emailSender, type Mail } from '../src/mail';
 import { db } from './helpers';
 
 const SITE = 'https://caten-church.org';
@@ -93,43 +93,45 @@ describe('birthday list', () => {
   });
 });
 
-describe('SendGrid sender', () => {
-  afterEach(() => vi.unstubAllGlobals());
-
+describe('Cloudflare Email sender', () => {
   const mail: Mail = { to: 'a@example.com', subject: '主旨', text: '內文', html: '<p>內文</p>' };
 
-  it('posts the message to SendGrid with the API key and the default sender', async () => {
-    const fetchMock = vi.fn(async () => new Response(null, { status: 202 }));
-    vi.stubGlobal('fetch', fetchMock);
-
-    const send = sendGridSender({ ...env, SENDGRID_API_KEY: 'key-123' });
+  it('sends the message through the EMAIL binding with the default sender', async () => {
+    const sendMock = vi.fn(async () => ({ messageId: 'msg-1' }));
+    const send = emailSender({ ...env, EMAIL: { send: sendMock } as unknown as SendEmail });
     expect(await send(mail)).toBe(true);
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('https://api.sendgrid.com/v3/mail/send');
-    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer key-123');
-    expect(JSON.parse(init.body as string)).toEqual({
-      personalizations: [{ to: [{ email: 'a@example.com' }] }],
+    expect(sendMock).toHaveBeenCalledWith({
+      to: 'a@example.com',
       from: { name: '茄典教會', email: 'notify@caten-church.org' },
       subject: '主旨',
-      content: [
-        { type: 'text/plain', value: '內文' },
-        { type: 'text/html', value: '<p>內文</p>' },
-      ],
+      text: '內文',
+      html: '<p>內文</p>',
     });
   });
 
-  it('reports failure when SendGrid rejects the message', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response('nope', { status: 401 })),
+  it('passes a plain address string when MAIL_FROM has no display name', async () => {
+    const sendMock = vi.fn(async () => ({ messageId: 'msg-2' }));
+    const send = emailSender({
+      ...env,
+      EMAIL: { send: sendMock } as unknown as SendEmail,
+      MAIL_FROM: 'notify@caten-church.org',
+    });
+    expect(await send(mail)).toBe(true);
+    expect(sendMock).toHaveBeenCalledWith(
+      expect.objectContaining({ from: 'notify@caten-church.org' }),
     );
-    expect(await sendGridSender({ ...env, SENDGRID_API_KEY: 'bad' })(mail)).toBe(false);
   });
 
-  it('sends nothing without an API key', async () => {
-    const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
-    expect(await sendGridSender({ ...env, SENDGRID_API_KEY: undefined })(mail)).toBe(false);
-    expect(fetchMock).not.toHaveBeenCalled();
+  it('reports failure when the EMAIL binding throws', async () => {
+    const sendMock = vi.fn(async () => {
+      throw new Error('destination not verified');
+    });
+    const send = emailSender({ ...env, EMAIL: { send: sendMock } as unknown as SendEmail });
+    expect(await send(mail)).toBe(false);
+  });
+
+  it('sends nothing without an EMAIL binding', async () => {
+    const send = emailSender({ ...env, EMAIL: undefined as unknown as SendEmail });
+    expect(await send(mail)).toBe(false);
   });
 });

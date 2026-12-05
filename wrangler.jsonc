@@ -20,6 +20,8 @@
   ],
   // Weekly PDFs (weeklies/<id>.pdf) and admin-uploaded site images (site/...)
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "caten-church" }],
+  // Outbound transactional email (Cloudflare Email Sending)
+  "send_email": [{ "name": "EMAIL" }],
   // Public address used in links inside emails
   // FACEBOOK_LOGIN: "off" until Meta lifts the restriction on the app (see README), then remove it
   "vars": { "SITE_URL": "https://caten-church.org", "FACEBOOK_LOGIN": "off" },

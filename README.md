@@ -40,7 +40,7 @@ pnpm format
 - [x] 公開頁面：首頁、關於我們、聚會與交通、奉獻、隱私條款、週報（含 PDF）
 - [x] 從 Heroku 匯入正式資料與 350 份週報 PDF（2026-11-17 首次匯入，2026-12-05 同步）
 - [x] OAuth 登入與會員中心：個人資料、登入方式（可綁定多種）。Google、LINE 已上線；Facebook 見下方
-- [x] 每月 25 號寄下月壽星名單給管理員（SendGrid 金鑰與收信於 2026-12-05 實測通過）
+- [x] 每月 25 號寄下月壽星名單給管理員（Cloudflare Email Sending 原生 `send_email` binding；Workers Free 方案需將每位管理員信箱加入 Cloudflare 已驗證目的地）
 - [x] 後台：會友（搜尋、檢視、編輯、匯出 CSV、設為管理員、合併重複帳號）、週報管理（PDF 上傳到 R2，上限 10 MB）、站台設定（含修改紀錄與 logo、favicon、頁首背景圖上傳）
 - [x] `sitemap.xml`、`robots.txt`、Google Search Console 驗證網址
 - [x] 正式的 D1 與 R2（亞太區）
@@ -92,7 +92,8 @@ pnpm run deploy
 - `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`：callback 是 `https://<網域>/auth/google/callback`
 - `LINE_CHANNEL_ID`、`LINE_CHANNEL_SECRET`：callback 是 `https://<網域>/auth/line/callback`
 - `FACEBOOK_APP_ID`、`FACEBOOK_APP_SECRET`：要用舊站同一個 Facebook app，舊會友才對得回帳號
-- `SENDGRID_API_KEY`：沒有設定就不會寄信
+
+寄信改用 Cloudflare Email Sending（`wrangler email sending enable caten-church.org` 與 `wrangler.jsonc` 的 `send_email` binding），不需額外金鑰；Workers Free 方案下，新增管理員時需一併將其信箱加入 Cloudflare Email Routing 目的地地址並完成驗證。
 
 部署後：
 

@@ -6,7 +6,7 @@ import { loadCurrentUser } from './auth/sessions';
 import { account } from './routes/account';
 import { admin } from './routes/admin';
 import { sendBirthdayList } from './jobs';
-import { sendGridSender } from './mail';
+import { emailSender } from './mail';
 import { pages } from './routes/pages';
 import { site } from './routes/site';
 import { weeklies } from './routes/weeklies';
@@ -47,7 +47,7 @@ export default {
     ctx.waitUntil(
       sendBirthdayList(
         env.DB,
-        sendGridSender(env),
+        emailSender(env),
         env.SITE_URL || 'https://caten-church.org',
         new Date(controller.scheduledTime),
       ).then((result) => console.log('birthday list', JSON.stringify(result))),
