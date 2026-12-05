@@ -137,6 +137,70 @@ describe('import from the Rails database', () => {
     expect(profile).toEqual({ name: '新名字' });
   });
 
+  it('can be run again to catch up new and updated weeklies without overwriting newer beta activity', async () => {
+    await load(buildImport(dump()));
+
+    // Activity on the new site after the initial import: a newer sign-in, a new OAuth link,
+    // and more views on an older weekly.
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE users SET last_sign_in_at = '2026-11-21T05:10:43.000Z', updated_at = '2026-11-21T05:10:43.000Z' WHERE id = 1",
+      ),
+      env.DB.prepare(
+        "INSERT INTO oauth_accounts (user_id, provider, provider_user_id, created_at) VALUES (1, 'google', 'g-1', '2026-11-17T15:00:00.000Z')",
+      ),
+      env.DB.prepare('UPDATE weeklies SET viewed_count = 100 WHERE id = 3850'),
+    ]);
+
+    // Meanwhile on Rails: user 2 signed in later, weekly 3850 got a replacement PDF, and weekly 3870 was added.
+    const next = dump();
+    next.users[1]!.last_sign_in_at = '2026-12-04T01:08:23';
+    next.users[1]!.updated_at = '2026-12-04T01:08:23';
+    next.weekly_pdfs[0] = {
+      ...next.weekly_pdfs[0]!,
+      key: 'newpdfkey',
+      byte_size: 999999,
+      checksum: 'newmd5==',
+    };
+    next.weeklies[0]!.updated_at = '2026-12-04T01:11:16';
+    next.weeklies.push({
+      id: 3870,
+      title: '最新週報',
+      issue: 122,
+      published_at: '2026-12-04T16:00:00',
+      viewed_count: 5,
+      created_at: '2026-12-04T16:00:00',
+      updated_at: '2026-12-04T16:00:00',
+    });
+
+    await load(buildImport(next));
+
+    // User 1 keeps the newer beta sign-in and Google link; user 2 gets the newer Rails sign-in.
+    expect(await env.DB.prepare('SELECT last_sign_in_at FROM users WHERE id = 1').first()).toEqual({
+      last_sign_in_at: '2026-11-21T05:10:43.000Z',
+    });
+    expect(await env.DB.prepare('SELECT last_sign_in_at FROM users WHERE id = 2').first()).toEqual({
+      last_sign_in_at: '2026-12-04T01:08:23.000Z',
+    });
+    expect(
+      await env.DB.prepare('SELECT COUNT(*) AS n FROM oauth_accounts WHERE user_id = 1').first(),
+    ).toEqual({ n: 1 });
+
+    // Weekly 3850 keeps the higher view count while picking up the replacement PDF; 3870 is inserted.
+    expect(
+      await env.DB.prepare(
+        'SELECT viewed_count, pdf_size, updated_at FROM weeklies WHERE id = 3850',
+      ).first(),
+    ).toEqual({
+      viewed_count: 100,
+      pdf_size: 999999,
+      updated_at: '2026-12-04T01:11:16.000Z',
+    });
+    expect(
+      await env.DB.prepare('SELECT title, issue FROM weeklies WHERE id = 3870').first(),
+    ).toEqual({ title: '最新週報', issue: 122 });
+  });
+
   it('maps each weekly PDF to weeklies/<id>.pdf and lists the copy to make', () => {
     const result = buildImport(dump());
     expect(result.pdfCopies).toEqual([

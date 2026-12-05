@@ -38,7 +38,7 @@ pnpm format
 ## 進度
 
 - [x] 公開頁面：首頁、關於我們、聚會與交通、奉獻、隱私條款、週報（含 PDF）
-- [x] 從 Heroku 匯入正式資料與 347 份週報 PDF（2026-11-17）
+- [x] 從 Heroku 匯入正式資料與 350 份週報 PDF（2026-11-17 首次匯入，2026-12-05 同步）
 - [x] OAuth 登入與會員中心：個人資料、登入方式（可綁定多種）。Google、LINE 已上線；Facebook 見下方
 - [x] 每月 25 號寄下月壽星名單給管理員（SendGrid 金鑰已設定；還沒實際寄過信）
 - [x] 後台：會友（搜尋、檢視、編輯、匯出 CSV、設為管理員、合併重複帳號）、週報管理（PDF 上傳到 R2，上限 10 MB）、站台設定（含修改紀錄與 logo、favicon、頁首背景圖上傳）
@@ -61,7 +61,7 @@ pwsh scripts/import/export-from-heroku.ps1
 # 2. 轉成 D1 的 SQL；會列出每張表的筆數與被略過的資料
 node scripts/import/build-sql.ts
 
-# 3. 匯入（先用 --local 演練）；已存在的帳號會更新而不是重複新增
+# 3. 匯入（先用 --local 演練）；可重複執行，已存在的帳號與週報會更新而不覆蓋較新的 beta 紀錄
 pnpm exec wrangler d1 execute DB --local --file import.sql
 
 # 4. 週報 PDF：WSL 裡用 gcloud 下載，再用 wrangler 上傳（逐一核對 MD5）

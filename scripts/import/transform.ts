@@ -52,19 +52,37 @@ export function sqlLiteral(value: unknown): string {
   return `'${String(value).replace(/'/g, "''")}'`;
 }
 
-// The new site may already have a few accounts (people who signed in to the preview before the
-// import). Users keep their id, so an existing row is updated with the old site's data; any
-// sign-in or profile they already set up on the new site is kept as it is.
+const keepLatest = (column: string) =>
+  `${column} = CASE WHEN ${column} IS NULL THEN excluded.${column} WHEN excluded.${column} IS NULL THEN ${column} ELSE max(${column}, excluded.${column}) END`;
+
+// Imports are safe to run more than once (e.g. a final catch-up right before cut-over): existing
+// users and weeklies are updated in place while keeping newer sign-ins, higher view counts, and
+// any OAuth accounts or profiles already added on the new site.
+const userUpdate: Record<string, string> = {
+  email: 'email = coalesce(excluded.email, email)',
+  is_admin: 'is_admin = max(is_admin, excluded.is_admin)',
+  last_sign_in_at: keepLatest('last_sign_in_at'),
+  created_at: 'created_at = min(created_at, excluded.created_at)',
+  updated_at: 'updated_at = max(updated_at, excluded.updated_at)',
+};
+
+const weeklyUpdate: Record<string, string> = {
+  viewed_count: 'viewed_count = max(viewed_count, excluded.viewed_count)',
+  created_at: 'created_at = min(created_at, excluded.created_at)',
+  updated_at: 'updated_at = max(updated_at, excluded.updated_at)',
+};
+
+const upsertById = (overrides: Record<string, string>) => (columns: string[]) =>
+  ` ON CONFLICT(id) DO UPDATE SET ${columns
+    .filter((c) => c !== 'id')
+    .map((c) => overrides[c] ?? `${c} = excluded.${c}`)
+    .join(', ')}`;
+
 const onConflict: Record<string, (columns: string[]) => string> = {
-  users: (columns) =>
-    ` ON CONFLICT(id) DO UPDATE SET ${columns
-      .filter((c) => c !== 'id')
-      .map((c) =>
-        c === 'is_admin' ? 'is_admin = max(is_admin, excluded.is_admin)' : `${c} = excluded.${c}`,
-      )
-      .join(', ')}`,
+  users: upsertById(userUpdate),
   oauth_accounts: () => ' ON CONFLICT DO NOTHING',
   profiles: () => ' ON CONFLICT DO NOTHING',
+  weeklies: upsertById(weeklyUpdate),
 };
 
 function insert(table: string, row: Record<string, unknown>) {
