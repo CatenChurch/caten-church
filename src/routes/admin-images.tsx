@@ -9,7 +9,11 @@ import { DEFAULT_SETTINGS, type SettingKey } from '../settings';
 export const IMAGE_SETTINGS: { key: SettingKey; label: string; hint: string }[] = [
   { key: 'logoUrl', label: 'Logo', hint: '顯示在左上角站名旁，建議正方形' },
   { key: 'faviconUrl', label: 'Favicon', hint: '瀏覽器分頁上的小圖示，建議正方形 PNG' },
-  { key: 'heroImageUrl', label: '頁首背景圖', hint: '每一頁最上方的大圖，建議寬 1600 像素以上' },
+  {
+    key: 'heroImageUrl',
+    label: '首頁主視覺圖',
+    hint: '顯示在首頁右側拱框內，建議直式或 4:5 比例圖片',
+  },
 ];
 
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
