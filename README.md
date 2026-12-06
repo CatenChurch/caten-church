@@ -1,6 +1,6 @@
 # Caten Church
 
-茄典教會網站 <https://caten-church.org/>（Cloudflare Workers 版）。原 `master` 分支的 Rails 版本留在 Heroku 作為觀察期備援。
+茄典教會網站 <https://caten-church.org/>（Cloudflare Workers 版）。舊 Rails 版本封存於 `archive/rails` tag。
 
 ## 技術
 
