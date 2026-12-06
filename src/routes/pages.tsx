@@ -10,18 +10,42 @@ export const pages = new Hono<AppEnv>();
 pages.get('/', async (c) => {
   const [s, latest] = await Promise.all([getSettings(c), findLatestWeekly(c.env.DB)]);
   const hero = (
-    <section class="hero" style={`background-image: url("${encodeURI(s.heroImageUrl)}")`}>
+    <section class="hero-sanctuary">
       <div class="container">
-        <span class="hero-eyebrow">台灣基督長老教會 · 高雄中會</span>
-        <h1>{s.siteName}</h1>
-        <p>位在梓官蚵仔寮的小漁村教會。歡迎你來一起敬拜，認識耶穌的愛。</p>
-        <div class="hero-actions">
-          <a class="btn btn-gold btn-lg" href="/contact">
-            <i class="bi bi-geo-alt me-1"></i>聚會時間與交通
-          </a>
-          <a class="btn btn-light-on-dark btn-lg" href="/weeklies">
-            <i class="bi bi-journal-text me-1"></i>本週週報
-          </a>
+        <div class="row g-4 g-lg-5 align-items-center">
+          <div class="col-12 col-lg-7 order-2 order-lg-1">
+            <span class="hero-eyebrow">台灣基督長老教會 · 高雄中會 · 設教七十載</span>
+            <h1>{s.siteName}</h1>
+            <p class="hero-lead">
+              位在高雄梓官蚵仔寮的小漁村教會。在這裡，我們一同敬拜、彼此扶持，歡迎你來認識耶穌的愛。
+            </p>
+            <div class="hero-actions">
+              <a class="btn btn-primary btn-lg" href="/contact">
+                <i class="bi bi-geo-alt"></i>聚會時間與交通
+              </a>
+              <a class="btn btn-outline-primary btn-lg" href="/weeklies">
+                <i class="bi bi-journal-text"></i>閱讀本週週報
+              </a>
+            </div>
+            <div class="hero-meta">
+              <span>
+                <strong>主日崇拜</strong> {s.sundayService}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{s.address}</span>
+            </div>
+          </div>
+          <div class="col-12 col-lg-5 order-1 order-lg-2">
+            <div class="hero-arch">
+              <div class="hero-arch-inner">
+                <img src={s.heroImageUrl} alt={`${s.siteName}禮拜堂`} />
+              </div>
+              <div class="hero-arch-caption">
+                <span class="serif">茄典禮拜堂</span>
+                <span>高雄 · 梓官蚵仔寮</span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -30,26 +54,28 @@ pages.get('/', async (c) => {
 
   return c.html(
     <Page settings={s} view={viewState(c)} heading={s.siteName} hero={hero}>
-      <div class="container">
-        <section class="section">
+      <section class="section">
+        <div class="container">
           <h2 class="section-title">聚會時間</h2>
-          <div class="row g-3">
+          <div class="row g-3 g-md-4">
             <div class="col-12 col-md-4">
               <div class="tile">
                 <div class="tile-icon">
                   <i class="bi bi-brightness-high"></i>
                 </div>
                 <h3>主日崇拜</h3>
-                <p class="muted">{s.sundayService}</p>
+                <p class="tile-time">{s.sundayService}</p>
+                <p class="muted small">歡迎直接到教會參加，不需要事先報名。</p>
               </div>
             </div>
             <div class="col-12 col-md-4">
               <div class="tile">
-                <div class="tile-icon">
+                <div class="tile-icon sage">
                   <i class="bi bi-moon-stars"></i>
                 </div>
                 <h3>青少年團契</h3>
-                <p class="muted">{s.youthFellowship}</p>
+                <p class="tile-time sage">{s.youthFellowship}</p>
+                <p class="muted small">在愛裡彼此激勵、扶持成長的青年家園。</p>
               </div>
             </div>
             <div class="col-12 col-md-4">
@@ -58,37 +84,42 @@ pages.get('/', async (c) => {
                   <i class="bi bi-telephone"></i>
                 </div>
                 <h3>教會辦公室</h3>
-                <p class="muted mb-1">{s.officeHours}</p>
-                <p>
+                <p class="muted mb-1 tabular-nums">{s.officeHours}</p>
+                <p class="tabular-nums">
                   <a href={`tel:${s.phone}`}>{s.phone}</a>
                 </p>
               </div>
             </div>
           </div>
-        </section>
+        </div>
+      </section>
 
-        <section class="section">
+      <section class="section section-band">
+        <div class="container">
           <h2 class="section-title">最新週報</h2>
           {latest && date ? (
             <div class="tile feature">
-              <div class="date-badge" aria-hidden="true">
-                <span class="m">{date.month} 月</span>
-                <span class="d">{date.day}</span>
-                <span class="y">{date.year}</span>
-              </div>
-              <div>
-                <h3 class="mb-1">{latest.title}</h3>
-                <p class="muted mb-3">
-                  第 {latest.issue} 期 · {formatDate(latest.publishedAt)}
-                </p>
-                <div class="d-flex flex-wrap gap-2">
-                  <a class="btn btn-primary" href={`/weeklies/${latest.id}`}>
-                    <i class="bi bi-book me-1"></i>線上閱讀
-                  </a>
-                  <a class="btn btn-outline-primary" href="/weeklies">
-                    所有週報
-                  </a>
+              <div class="feature-main">
+                <div class="date-badge" aria-hidden="true">
+                  <span class="m">{date.month} 月</span>
+                  <span class="d">{date.day}</span>
+                  <span class="y">{date.year}</span>
                 </div>
+                <div class="min-w-0">
+                  <span class="feature-tag">本週主日</span>
+                  <h3 class="mb-1">{latest.title}</h3>
+                  <p class="muted mb-0 tabular-nums">
+                    第 {latest.issue} 期 · {formatDate(latest.publishedAt)}
+                  </p>
+                </div>
+              </div>
+              <div class="d-flex flex-wrap gap-2">
+                <a class="btn btn-primary" href={`/weeklies/${latest.id}`}>
+                  <i class="bi bi-book"></i>線上閱讀
+                </a>
+                <a class="btn btn-outline-primary" href="/weeklies">
+                  所有週報
+                </a>
               </div>
             </div>
           ) : (
@@ -97,16 +128,18 @@ pages.get('/', async (c) => {
               週報即將上線
             </div>
           )}
-        </section>
+        </div>
+      </section>
 
-        <section class="section">
-          <div class="row g-4 align-items-stretch">
+      <section class="section">
+        <div class="container">
+          <div class="row g-4 g-lg-5 align-items-start">
             <div class="col-12 col-lg-7">
               <h2 class="section-title">歡迎來到茄典</h2>
-              <p class="prose">
+              <p class="prose mb-4">
                 茄典教會位於高雄一個名叫蚵仔寮的小漁村。這裡沒有都市的繁華，但在這裡信仰耶穌基督的人們，內心卻富有無比。無論你是第一次來，或是回到家鄉，我們都誠摯歡迎你。
               </p>
-              <div class="d-flex flex-wrap gap-2">
+              <div class="d-flex flex-wrap gap-2 mb-4">
                 <a class="btn btn-outline-primary" href="/about">
                   認識我們
                 </a>
@@ -114,24 +147,38 @@ pages.get('/', async (c) => {
                   奉獻方式
                 </a>
               </div>
+              <figure class="photo-frame mb-0">
+                <img
+                  src="/images/sanctuary-worship.jpg"
+                  alt="茄典教會禮拜堂主日敬拜實景"
+                  loading="lazy"
+                />
+                <figcaption>
+                  <span>禮拜堂主日敬拜實景</span>
+                  <span class="tabular-nums">茄典教會</span>
+                </figcaption>
+              </figure>
             </div>
             <div class="col-12 col-lg-5">
               <div class="tile">
                 <h3>跟我們保持聯繫</h3>
-                <p class="muted">追蹤教會的社群，收到最新的聚會與活動消息。</p>
-                <div class="d-grid gap-2">
+                <p class="muted mb-3">追蹤教會的社群，收到最新的聚會與活動消息。</p>
+                <div class="social-list">
                   {socialLinks(s).map((link) => (
-                    <a class="btn btn-outline-primary" href={link.url}>
-                      <i class={`bi bi-${link.icon} me-1`}></i>
-                      {link.name} {link.label}
+                    <a class="social-row" href={link.url}>
+                      <span>
+                        <i class={`bi bi-${link.icon} me-2`}></i>
+                        {link.name}
+                      </span>
+                      <span class="label-meta">{link.label} →</span>
                     </a>
                   ))}
                 </div>
               </div>
             </div>
           </div>
-        </section>
-      </div>
+        </div>
+      </section>
     </Page>,
   );
 });
@@ -177,13 +224,23 @@ pages.get('/about', async (c) => {
       <div class="container">
         <div class="row g-4 align-items-start">
           <div class="col-12 col-lg-8 prose">
+            <figure class="photo-frame mb-4">
+              <img
+                src="/images/church-70th-group.jpg"
+                alt="台灣基督長老教會茄典教會設教七十週年大合照"
+              />
+              <figcaption>
+                <span>設教七十週年感恩禮拜全體大合照</span>
+                <span class="tabular-nums">2026.06.14</span>
+              </figcaption>
+            </figure>
             {paragraphs.map((text) => (
               <p>{text}</p>
             ))}
-            <section class="section" id="confession">
+            <section class="section-inner" id="confession">
               <h2 class="section-title">信仰告白</h2>
               <p class="muted">茄典教會是台灣基督長老教會的一員，與眾教會一同宣認這份信仰告白。</p>
-              <div class="tile">
+              <div class="tile confession-card">
                 {confession.map(([lead, text]) => (
                   <p>
                     <strong>{lead}</strong>
@@ -271,7 +328,7 @@ pages.get('/contact', async (c) => {
               </ul>
             </div>
           </div>
-          <div class="col-12 col-lg-7">
+          <div class="col-12 col-lg-7 d-flex flex-column gap-3">
             <iframe
               class="map-frame"
               src={s.mapEmbedUrl}
@@ -279,6 +336,13 @@ pages.get('/contact', async (c) => {
               loading="lazy"
               allowfullscreen
             ></iframe>
+            <div class="parking-note">
+              <i class="bi bi-p-circle me-2"></i>
+              <strong>停車指引：</strong>
+              開車前來請先讓乘客於教會門口下車，車輛可停放於
+              <strong>茄典教會花園（嘉好路 41 號）</strong>
+              （停好後可由惠民巷步行至教會）或中正路兩側路邊。
+            </div>
           </div>
         </div>
       </div>

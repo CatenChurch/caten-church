@@ -1,7 +1,7 @@
 import type { Child } from 'hono/jsx';
 import { raw } from 'hono/html';
 import type { ViewState } from '../app';
-import { socialLinks, type Settings } from '../settings';
+import { DEFAULT_SETTINGS, socialLinks, type Settings } from '../settings';
 
 const BOOTSTRAP = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist';
 const ICONS = 'https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css';
@@ -109,7 +109,7 @@ export function Page(props: PageProps) {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{fullTitle}</title>
         <meta name="description" content={description} />
-        <meta name="theme-color" content="#4a3570" />
+        <meta name="theme-color" content="#9c3d2e" />
         <meta property="og:type" content="website" />
         <meta property="og:site_name" content={s.siteName} />
         <meta property="og:title" content={props.title ?? s.siteName} />
@@ -196,7 +196,7 @@ export function Page(props: PageProps) {
           </section>
         )}
 
-        <main id="main" class="site-main">
+        <main id="main" class={`site-main${props.hero ? ' is-home' : ''}`}>
           {props.view.flash && (
             <div class="container">
               <div
@@ -218,7 +218,13 @@ export function Page(props: PageProps) {
             <div class="row g-4">
               <div class="col-12 col-lg-5">
                 <div class="footer-brand">
-                  <img src={s.logoUrl} width="40" height="40" alt="" />
+                  <img
+                    src={s.logoUrl === DEFAULT_SETTINGS.logoUrl ? '/brand-light.png' : s.logoUrl}
+                    class={s.logoUrl === DEFAULT_SETTINGS.logoUrl ? undefined : 'is-custom-logo'}
+                    width="44"
+                    height="44"
+                    alt=""
+                  />
                   <span>{s.siteName}</span>
                 </div>
                 <p class="footer-muted">{s.legalName}</p>

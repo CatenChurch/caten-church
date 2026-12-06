@@ -30,6 +30,17 @@ describe('static pages', () => {
   it('returns 404 for unknown paths', async () => {
     expect((await get('/nope')).status).toBe(404);
   });
+
+  it('uses authentic Warm Sanctuary assets by default on home and about pages', async () => {
+    const home = await (await get('/')).text();
+    expect(home).toContain('src="/images/chapel-watercolor.jpg"');
+    expect(home).toContain('src="/images/sanctuary-worship.jpg"');
+    expect(home).toContain('src="/brand.png"');
+    expect(home).toContain('src="/brand-light.png"');
+
+    const about = await (await get('/about')).text();
+    expect(about).toContain('src="/images/church-70th-group.jpg"');
+  });
 });
 
 describe('site settings', () => {
