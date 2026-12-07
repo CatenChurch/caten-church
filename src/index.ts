@@ -8,6 +8,8 @@ import { admin } from './routes/admin';
 import { sendBirthdayList } from './jobs';
 import { emailSender } from './mail';
 import { pages } from './routes/pages';
+import { schedules } from './routes/schedules';
+import { schedulesApi } from './routes/schedules-api';
 import { site } from './routes/site';
 import { weeklies } from './routes/weeklies';
 
@@ -40,6 +42,8 @@ app.route('/', auth);
 app.route('/account', account);
 app.route('/admin', admin);
 app.route('/weeklies', weeklies);
+app.route('/schedules', schedules);
+app.route('/api/schedules', schedulesApi);
 
 export default {
   fetch: app.fetch,

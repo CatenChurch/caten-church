@@ -1,0 +1,1246 @@
+// 排服事表網站的畫面。沒有用框架：一個 state、每次改動整頁重畫。
+import writeXlsxFile from 'write-excel-file/browser';
+import { type Service, cellKey, label, serviceQuarter, splitNames } from '../../schedule/config';
+import type { Table } from '../../schedule/cells';
+import type { Report } from '../../schedule/check';
+import { type LinearModel, W_UNFILLED } from '../../schedule/model';
+import { type ThemePref, getPref, setPref } from './theme';
+import {
+  type Prepared,
+  type SolveJob,
+  assignmentToTable,
+  check,
+  finishSolve,
+  modelFor,
+  orphanCells,
+  prepare,
+  prepareSolve,
+} from '../../schedule/pipeline';
+
+// ---------- 小工具 ----------
+type Child = Node | string | number | null | undefined | false | Child[];
+function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, unknown> = {},
+  ...kids: Child[]
+): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith('on') && typeof v === 'function')
+      el.addEventListener(k.slice(2), v as EventListener);
+    else if (k === 'class') el.className = String(v);
+    else if (k === 'value') (el as HTMLInputElement).value = String(v);
+    else if (k === 'checked') (el as HTMLInputElement).checked = Boolean(v);
+    else el.setAttribute(k, v === true ? '' : String(v));
+  }
+  const add = (c: Child) => {
+    if (c === null || c === undefined || c === false) return;
+    if (Array.isArray(c)) c.forEach(add);
+    else el.append(c instanceof Node ? c : String(c));
+  };
+  kids.forEach(add);
+  return el;
+}
+
+class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+    public data: Record<string, unknown>,
+  ) {
+    super(message);
+  }
+}
+
+async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`/api/schedules${path}`, {
+    method,
+    headers: body ? { 'content-type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok)
+    throw new ApiError(
+      res.status,
+      (data as { error?: string }).error ?? `出錯了（${res.status}）`,
+      data as Record<string, unknown>,
+    );
+  return data as T;
+}
+
+const sameNames = (a: string[] = [], b: string[] = []) =>
+  a.length === b.length && a.every((x, i) => x === b[i]);
+const fmtTime = (s: string) =>
+  s ? new Date(s.replace(' ', 'T') + 'Z').toLocaleString('zh-TW', { hour12: false }) : '';
+const ROLE_NAME = { admin: '管理員', scheduler: '排班者' } as const;
+
+// ---------- 狀態 ----------
+interface CellRow {
+  date: string;
+  role: string;
+  names: string[];
+  updated_at: string;
+  updated_by: string;
+}
+interface YearData {
+  year: number;
+  yaml: string;
+  version: number;
+  updatedAt: string;
+  updatedBy: string;
+  cells: CellRow[];
+}
+interface SolveState {
+  running: boolean;
+  phase: string;
+  seconds: number;
+  best: number | null;
+  bound: number | null;
+  found: number;
+  result?: {
+    job: SolveJob;
+    report: Report;
+    message: string;
+    relaxed: boolean;
+    proposal: Table; // 只有這次排的格子
+    snapshot: Table; // 排班當下的表（寫回時用來偵測別人有沒有改過）
+    changes: Array<{ date: string; role: string; names: string[]; expect: string[] }>;
+  };
+  error?: string;
+}
+
+const state = {
+  me: null as null | { email: string; name: string; role: 'admin' | 'scheduler' },
+  years: [] as Array<{ year: number }>,
+  year: 0,
+  data: null as YearData | null,
+  prep: null as Prepared | null,
+  prepError: '',
+  table: new Map() as Table,
+  view: (location.hash.slice(1) || 'table') as string,
+  quarter: 1,
+  editing: '' as string, // 正在編輯的格子 cellKey
+  checkReport: null as Report | null,
+  solveForm: { roles: [] as string[], keep: [] as string[], time: 60 },
+  solve: { running: false, phase: '', seconds: 0, best: null, bound: null, found: 0 } as SolveState,
+  stop: null as null | (() => void),
+  members: [] as Array<{
+    email: string;
+    name: string;
+    role: string;
+    invited_by: string;
+    created_at: string;
+  }>,
+  changes: [] as Array<{
+    id: number;
+    at: string;
+    who: string;
+    action: string;
+    summary: string;
+    detail: string;
+  }>,
+  flash: '' as string,
+  fatal: '' as string,
+};
+
+function setFlash(msg: string) {
+  state.flash = msg;
+  render();
+}
+
+// ---------- 載入 ----------
+async function boot() {
+  try {
+    state.me = await api('GET', '/me');
+  } catch (e) {
+    state.fatal = (e as Error).message;
+    return render();
+  }
+  state.years = await api('GET', '/years');
+  const want = Number(new URLSearchParams(location.search).get('year'));
+  state.year = state.years.find((y) => y.year === want)?.year ?? state.years[0]?.year ?? 0;
+  if (state.year) await loadYear();
+  render();
+}
+
+async function loadYear() {
+  state.data = await api<YearData>('GET', `/years/${state.year}`);
+  state.table = new Map(state.data.cells.map((c) => [cellKey(c.date, c.role), c.names]));
+  try {
+    state.prep = prepare(state.data.yaml);
+    state.prepError = '';
+    const roles = [...state.prep.cfg.roles.values()];
+    if (!state.solveForm.roles.length)
+      state.solveForm.roles = roles.filter((r) => !r.input).map((r) => r.name);
+  } catch (e) {
+    state.prep = null;
+    state.prepError = (e as Error).message;
+  }
+  state.checkReport = null;
+}
+
+// ---------- 服事表格子 ----------
+function servicesIn(q: number) {
+  return state.prep!.services.filter((s) => serviceQuarter(s) === q);
+}
+
+/** 表上這格是誰：先看表，再看設定檔的 fixed（人手指定、不能改） */
+function namesAt(t: Table, date: string, role: string) {
+  return t.get(cellKey(date, role)) ?? state.prep!.cfg.fixed.get(cellKey(date, role)) ?? [];
+}
+
+function grid(opts: {
+  q: number;
+  table: Table;
+  editable?: boolean;
+  diff?: Map<string, { from: string[]; to: string[] }>;
+}) {
+  const prep = state.prep!;
+  const svcs = servicesIn(opts.q);
+  const roles = [...prep.cfg.roles.keys()].filter((r) => svcs.some((s) => s.roles.includes(r)));
+  const head = h(
+    'tr',
+    {},
+    h('th', { class: 'sticky' }, '崗位'),
+    svcs.map((s) =>
+      h(
+        'th',
+        { class: s.extra ? 'extra' : '' },
+        label(s.date),
+        s.extra ? h('div', { class: 'tag' }, s.name) : null,
+      ),
+    ),
+  );
+  const tags = h(
+    'tr',
+    { class: 'tags' },
+    h('th', { class: 'sticky' }, '行事曆'),
+    svcs.map((s) => h('td', {}, s.extra ? '' : s.tags.join('／'))),
+  );
+  const rows = roles.map((role) => {
+    const r = prep.cfg.roles.get(role)!;
+    return h(
+      'tr',
+      {},
+      h('th', { class: 'sticky' }, role, r.input ? h('span', { class: 'muted' }, ' 手填') : null),
+      svcs.map((s) => {
+        if (!s.roles.includes(role)) return h('td', { class: 'na' }, '');
+        const k = cellKey(s.date, role);
+        const fixed = prep.cfg.fixed.has(k);
+        const names = namesAt(opts.table, s.date, role);
+        const d = opts.diff?.get(k);
+        const cls = [
+          fixed ? 'fixed' : '',
+          d ? 'changed' : '',
+          opts.editable && !fixed ? 'editable' : '',
+        ].join(' ');
+        if (opts.editable && state.editing === k)
+          return h('td', { class: 'editing' }, editor(s, role, names));
+        return h(
+          'td',
+          {
+            class: cls,
+            title: fixed
+              ? '設定檔指定的，不能在這裡改'
+              : d
+                ? `原本：${d.from.join('、') || '空白'}`
+                : '',
+            onclick:
+              opts.editable && !fixed
+                ? () => {
+                    state.editing = k;
+                    render();
+                  }
+                : undefined,
+          },
+          d
+            ? [
+                h('s', { class: 'muted' }, d.from.join('、')),
+                d.from.length ? h('br') : null,
+                d.to.join('、') || '（空）',
+              ]
+            : names.join('、'),
+        );
+      }),
+    );
+  });
+  return h(
+    'div',
+    { class: 'grid-wrap' },
+    h('table', { class: 'grid' }, h('thead', {}, head, tags), h('tbody', {}, rows)),
+  );
+}
+
+function editor(s: Service, role: string, names: string[]) {
+  const r = state.prep!.cfg.roles.get(role)!;
+  const id = `dl-${role}`;
+  const input = h('input', {
+    value: names.join('、'),
+    list: id,
+    placeholder: '名字，用、分隔',
+    'aria-label': `${label(s.date)} ${role}`,
+  }) as HTMLInputElement;
+  let saved = false; // Enter 存檔後重畫會觸發 blur，不要存兩次
+  const save = async () => {
+    if (saved) return;
+    saved = true;
+    const next = splitNames(input.value);
+    state.editing = '';
+    if (sameNames(next, names)) return render();
+    try {
+      await api('PATCH', `/years/${state.year}/cells`, {
+        changes: [
+          { date: s.date, role, names: next, expect: state.table.get(cellKey(s.date, role)) ?? [] },
+        ],
+        summary: `${label(s.date)} ${role}：${names.join('、') || '空白'} → ${next.join('、') || '空白'}`,
+      });
+      if (next.length) state.table.set(cellKey(s.date, role), next);
+      else state.table.delete(cellKey(s.date, role));
+      state.checkReport = null;
+      setFlash(`已存：${label(s.date)} ${role}`);
+    } catch (e) {
+      await failWrite(e);
+    }
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') save();
+    if (e.key === 'Escape') {
+      saved = true;
+      state.editing = '';
+      render();
+    }
+  });
+  input.addEventListener('blur', save, { once: true });
+  setTimeout(() => input.focus(), 0);
+  return [
+    input,
+    h(
+      'datalist',
+      { id },
+      [...r.pool, ...r.manual].map((p) => h('option', { value: p })),
+    ),
+  ];
+}
+
+async function failWrite(e: unknown) {
+  if (e instanceof ApiError && e.status === 409) {
+    alert(e.message);
+    await loadYear();
+  } else alert((e as Error).message);
+  render();
+}
+
+// ---------- 報告 ----------
+function reportView(rep: Report) {
+  return h(
+    'div',
+    { class: 'report' },
+    h(
+      'p',
+      { class: rep.hardFails ? 'bad' : 'good' },
+      rep.hardFails
+        ? `❌ 有 ${rep.hardFails} 條「一定要」的規則沒做到`
+        : '✅「一定要」的規則全部做到',
+      rep.softFails ? `；⚠️ 有 ${rep.softFails} 條「盡量」的沒做到` : '；「盡量」的也都做到',
+      rep.general.length ? `；另外有 ${rep.general.length} 個要注意的地方` : '',
+    ),
+    h(
+      'ul',
+      { class: 'rules' },
+      rep.results.map((r) =>
+        h(
+          'li',
+          { class: r.icon === '❌' ? 'bad' : r.icon === '⚠️' ? 'warn' : '' },
+          h(
+            'details',
+            { open: r.icon === '❌' ? true : undefined },
+            h(
+              'summary',
+              {},
+              `${r.icon} 【${r.rule.id}】${r.hard ? '' : '（盡量）'}${r.rule.text || r.rule.type}`,
+            ),
+            r.problems.length || r.info.length
+              ? h(
+                  'ul',
+                  {},
+                  r.problems.map((p) => h('li', {}, p)),
+                  r.info.map((i) => h('li', { class: 'muted' }, i)),
+                )
+              : null,
+          ),
+        ),
+      ),
+    ),
+    rep.general.length || rep.warnings.length
+      ? [
+          h('h3', {}, '其他要注意的'),
+          h(
+            'ul',
+            {},
+            [...rep.warnings, ...rep.general].map((g) => h('li', {}, g)),
+          ),
+        ]
+      : null,
+    h(
+      'details',
+      {},
+      h('summary', {}, '每人每季服事次數'),
+      h(
+        'div',
+        { class: 'grid-wrap' },
+        h(
+          'table',
+          { class: 'stats' },
+          h(
+            'tr',
+            {},
+            h('th', {}, '姓名'),
+            rep.quarters.map((q) => h('th', {}, q)),
+            h('th', {}, '合計'),
+          ),
+          rep.stats.map((s) =>
+            h(
+              'tr',
+              {},
+              h('td', {}, s.name),
+              rep.quarters.map((q) => h('td', {}, s.byQuarter[q])),
+              h('td', {}, s.total),
+            ),
+          ),
+        ),
+      ),
+    ),
+    h(
+      'button',
+      {
+        class: 'ghost',
+        onclick: () => download(`${state.year}服事表報告.md`, rep.markdown, 'text/markdown'),
+      },
+      '下載報告（Markdown）',
+    ),
+  );
+}
+
+function download(name: string, content: BlobPart, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const a = h('a', { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  setTimeout(() => {
+    a.remove();
+    URL.revokeObjectURL(url);
+  }, 1000);
+}
+
+// ---------- 匯出 ----------
+function quarterRows(q: number): string[][] {
+  const prep = state.prep!;
+  const svcs = servicesIn(q);
+  const roles = [...prep.cfg.roles.keys()].filter((r) => svcs.some((s) => s.roles.includes(r)));
+  return [
+    ['日期', ...svcs.map((s) => label(s.date))],
+    ['行事曆', ...svcs.map((s) => (s.extra ? s.name : s.tags.join('／')))],
+    ...roles.map((r) => [
+      r,
+      ...svcs.map((s) => (s.roles.includes(r) ? namesAt(state.table, s.date, r).join('、') : '')),
+    ]),
+  ];
+}
+
+function exportCsv(q: number) {
+  const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
+  const text = quarterRows(q)
+    .map((r) => r.map(esc).join(','))
+    .join('\r\n');
+  download(`${state.year}服事表_Q${q}.csv`, '﻿' + text, 'text/csv'); // BOM：Excel 才認得中文
+}
+
+async function exportXlsx() {
+  const sheets = [1, 2, 3, 4].map((q) => {
+    const rows = quarterRows(q);
+    return {
+      sheet: `Q${q}`,
+      data: rows.map((r, i) =>
+        r.map((v, j) => ({
+          value: v,
+          fontWeight: i < 2 || j === 0 ? ('bold' as const) : undefined,
+          wrap: true,
+        })),
+      ),
+      columns: [{ width: 10 }, ...rows[0].slice(1).map(() => ({ width: 9 }))],
+      stickyRowsCount: 2,
+      stickyColumnsCount: 1,
+    };
+  });
+  const blob = await writeXlsxFile(sheets).toBlob();
+  download(`${state.year}服事表.xlsx`, blob, blob.type);
+}
+
+// ---------- 排班 ----------
+function runWorker(
+  model: LinearModel,
+  timeLimit: number,
+  onUpdate: () => void,
+): Promise<{
+  status: string;
+  values: Float64Array | null;
+  objective: number | null;
+  stopped: boolean;
+}> {
+  return new Promise((resolve) => {
+    const w = new Worker('/schedules/assets/solver.js', { type: 'module' });
+    let last: Float64Array | null = null;
+    let lastObj: number | null = null;
+    const t0 = performance.now();
+    const tick = setInterval(() => {
+      state.solve.seconds = (performance.now() - t0) / 1000;
+      onUpdate();
+    }, 500);
+    const done = (r: {
+      status: string;
+      values: Float64Array | null;
+      objective: number | null;
+      stopped: boolean;
+    }) => {
+      clearInterval(tick);
+      w.terminate();
+      state.stop = null;
+      resolve(r);
+    };
+    state.stop = () =>
+      done({ status: last ? 'feasible' : 'none', values: last, objective: lastObj, stopped: true });
+    w.onmessage = (e) => {
+      const m = e.data;
+      if (m.type === 'improving') {
+        last = m.values;
+        lastObj = m.objective;
+        state.solve.found++;
+        state.solve.best = m.objective;
+        if (m.progress.bound !== null) state.solve.bound = Math.round(m.progress.bound);
+      } else if (m.type === 'progress') {
+        if (m.progress.bound !== null) state.solve.bound = Math.round(m.progress.bound);
+        if (m.progress.best !== null) state.solve.best = Math.round(m.progress.best);
+      } else if (m.type === 'done') {
+        done({ ...m.outcome, stopped: false });
+      } else if (m.type === 'error') {
+        state.solve.error = `求解器出錯：${m.message}`;
+        done({ status: 'none', values: null, objective: null, stopped: false });
+      }
+      onUpdate();
+    };
+    w.onerror = (e) => {
+      state.solve.error = `求解器載入失敗：${e.message}`;
+      done({ status: 'none', values: null, objective: null, stopped: false });
+    };
+    w.postMessage({ model, timeLimit });
+  });
+}
+
+async function startSolve() {
+  const prep = state.prep!;
+  const f = state.solveForm;
+  let job: SolveJob;
+  try {
+    job = prepareSolve(prep, state.table, { roles: f.roles, keep: f.keep });
+  } catch (e) {
+    return alert((e as Error).message);
+  }
+  const snapshot: Table = new Map(state.table);
+  state.solve = { running: true, phase: '排班中', seconds: 0, best: null, bound: null, found: 0 };
+  render();
+  const update = () => updateSolvePanel();
+  let why = '';
+  for (const relaxed of [false, true]) {
+    state.solve.phase = relaxed ? '「一定要」的規則互相衝突，改成盡量做到，重新排班中' : '排班中';
+    state.solve.best = null;
+    state.solve.bound = null;
+    const model = modelFor(prep, job, relaxed);
+    const r = await runWorker(model, f.time, update);
+    if (state.solve.error) break;
+    if (r.values) {
+      const quality =
+        r.status === 'optimal'
+          ? '最佳解'
+          : r.stopped
+            ? `按停止時最好的解（${state.solve.seconds.toFixed(0)} 秒）`
+            : `${f.time} 秒內找到的可行解`;
+      const message = why + quality;
+      const header =
+        `# ${state.year} 服事表排班結果\n\n- 這次排的崗位：${job.solveRoles.join('、')}\n- 保留表上已填的：${job.keepRoles.join('、')}\n- 結果：${message}` +
+        (relaxed ? '；**有「一定要」的規則做不到，見下方 ❌**' : '') +
+        '\n';
+      const { assignment, report } = finishSolve(prep, job, model, r.values, header);
+      const proposal = assignmentToTable(prep, assignment);
+      const changes = [];
+      for (const [, cell] of job.cells) {
+        if (cell.locked !== null) continue;
+        const k = cellKey(cell.service.date, cell.role);
+        const to = proposal.get(k) ?? [];
+        const from = snapshot.get(k) ?? [];
+        if (!sameNames(to, from))
+          changes.push({ date: cell.service.date, role: cell.role, names: to, expect: from });
+      }
+      state.solve = {
+        ...state.solve,
+        running: false,
+        result: { job, report, message, relaxed, proposal, snapshot, changes },
+      };
+      return render();
+    }
+    if (r.stopped) {
+      state.solve = {
+        ...state.solve,
+        running: false,
+        error: '還沒找到任何解就停止了，請給它多一點時間',
+      };
+      return render();
+    }
+    if (r.status !== 'infeasible') {
+      why = `${f.time} 秒內找不到全部做到的排法，改成盡量做到；`;
+    } else why = '「一定要」的規則互相衝突，改成盡量做到；';
+  }
+  state.solve = {
+    ...state.solve,
+    running: false,
+    error: state.solve.error ?? '排不出來，請看設定和警告訊息',
+  };
+  render();
+}
+
+async function writeBack() {
+  const r = state.solve.result!;
+  if (!r.changes.length) return alert('跟表上一樣，沒有要寫的');
+  const hard = r.report.hardFails;
+  if (
+    !confirm(
+      `要把 ${r.changes.length} 格寫進 ${state.year} 年的服事表嗎？${hard ? `\n\n注意：還有 ${hard} 條「一定要」的規則沒做到。` : ''}`,
+    )
+  )
+    return;
+  try {
+    await api('PATCH', `/years/${state.year}/cells`, {
+      changes: r.changes,
+      action: 'solve',
+      report: r.report.markdown,
+      summary: `排班寫回 ${r.changes.length} 格（${r.job.solveRoles.join('、')}）：${r.message}`,
+    });
+    await loadYear();
+    state.solve = { running: false, phase: '', seconds: 0, best: null, bound: null, found: 0 };
+    state.view = 'table';
+    location.hash = 'table';
+    setFlash(`已寫回 ${r.changes.length} 格`);
+  } catch (e) {
+    await failWrite(e);
+  }
+}
+
+function updateSolvePanel() {
+  const el = document.getElementById('solve-progress');
+  if (el) el.replaceWith(solveProgress());
+}
+
+/** 分數裡每一格空著扣 100,000，比「盡量」的規則重很多；先講還有幾格空著，比較好懂 */
+function scoreText(s: SolveState) {
+  if (!s.found || s.best === null) return '還在找第一個排法…';
+  const empty = Math.floor(s.best / W_UNFILLED);
+  const rest = s.best % W_UNFILLED;
+  const head = `已找到 ${s.found} 個越來越好的排法。`;
+  if (empty > 0) return head + `目前還有 ${empty} 格沒排到人，繼續找。`;
+  return (
+    head +
+    `每一格都排到人了；「盡量」的規則扣分 ${rest}` +
+    (s.bound !== null ? `（理論上最少 ${Math.max(0, s.bound)}）` : '') +
+    '，越低越好。'
+  );
+}
+
+function solveProgress() {
+  const s = state.solve;
+  return h(
+    'div',
+    { id: 'solve-progress', class: 'panel' },
+    h(
+      'p',
+      {},
+      h('span', { class: 'spinner' }),
+      ` ${s.phase}…已經 ${s.seconds.toFixed(0)} 秒（最多 ${state.solveForm.time} 秒）`,
+    ),
+    h('progress', { max: state.solveForm.time, value: Math.min(s.seconds, state.solveForm.time) }),
+    h('p', { class: 'muted' }, scoreText(s)),
+    h(
+      'button',
+      { onclick: () => state.stop?.(), disabled: !s.found || undefined },
+      '停止，用目前最好的結果',
+    ),
+  );
+}
+
+// ---------- 各頁 ----------
+function viewTable() {
+  const q = state.quarter;
+  const orphan = orphanCells(state.prep!, state.table);
+  return [
+    h(
+      'div',
+      { class: 'toolbar' },
+      quarterTabs(),
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'ghost', onclick: () => exportCsv(q) }, `匯出 CSV（Q${q}）`),
+      h('button', { class: 'ghost', onclick: () => exportXlsx() }, '匯出 Excel（全年）'),
+    ),
+    h(
+      'p',
+      { class: 'muted' },
+      '點格子可以直接改，存檔後記在變更紀錄。灰色是設定檔指定的格子（例如領唱），要改請到「設定」。',
+    ),
+    grid({ q, table: state.table, editable: true }),
+    orphan.length
+      ? h(
+          'p',
+          { class: 'warn' },
+          `表上有 ${orphan.length} 格的日期或崗位已經不在設定裡：${orphan.slice(0, 5).join('、')}…`,
+        )
+      : null,
+  ];
+}
+
+function quarterTabs(onChange?: () => void) {
+  return h(
+    'div',
+    { class: 'tabs' },
+    [1, 2, 3, 4].map((q) =>
+      h(
+        'button',
+        {
+          class: q === state.quarter ? 'on' : '',
+          onclick: () => {
+            state.quarter = q;
+            onChange?.();
+            render();
+          },
+        },
+        `Q${q}`,
+      ),
+    ),
+  );
+}
+
+function viewSolve() {
+  const prep = state.prep!;
+  const f = state.solveForm;
+  const s = state.solve;
+  const roles = [...prep.cfg.roles.values()].filter((r) => !r.input);
+  const toggle = (list: string[], v: string) =>
+    list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
+  const form = h(
+    'div',
+    { class: 'panel' },
+    h('h3', {}, '這次要排哪些崗位'),
+    h(
+      'div',
+      { class: 'checks' },
+      roles.map((r) =>
+        h(
+          'label',
+          {},
+          h('input', {
+            type: 'checkbox',
+            checked: f.roles.includes(r.name),
+            disabled: s.running || undefined,
+            onchange: () => {
+              f.roles = toggle(f.roles, r.name);
+              render();
+            },
+          }),
+          r.name,
+        ),
+      ),
+    ),
+    h('h3', {}, '要排的崗位裡，表上已經填好的要不要保留'),
+    h(
+      'p',
+      { class: 'muted' },
+      '勾了就不動表上已填的格子，只排空格。沒勾的會整年重排。手填崗位（領唱等）和這次不排的崗位一定保留。',
+    ),
+    h(
+      'div',
+      { class: 'checks' },
+      f.roles.map((r) =>
+        h(
+          'label',
+          {},
+          h('input', {
+            type: 'checkbox',
+            checked: f.keep.includes(r),
+            disabled: s.running || undefined,
+            onchange: () => {
+              f.keep = toggle(f.keep, r);
+              render();
+            },
+          }),
+          r,
+        ),
+      ),
+    ),
+    h('h3', {}, '最多算多久'),
+    h(
+      'select',
+      {
+        disabled: s.running || undefined,
+        onchange: (e: Event) => {
+          f.time = Number((e.target as HTMLSelectElement).value);
+        },
+      },
+      [30, 60, 120, 300].map((t) =>
+        h('option', { value: t, selected: f.time === t || undefined }, `${t} 秒`),
+      ),
+    ),
+    h(
+      'p',
+      { class: 'muted' },
+      '排班在你的瀏覽器裡算，不會上傳。一整年大約一分鐘；比較舊的電腦或手機會慢一點，可以隨時按停止。',
+    ),
+    h(
+      'button',
+      {
+        class: 'primary',
+        disabled: s.running || !f.roles.length || undefined,
+        onclick: startSolve,
+      },
+      s.running ? '排班中…' : '開始排班',
+    ),
+  );
+  const out: Child[] = [form];
+  if (s.running) out.push(solveProgress());
+  if (s.error) out.push(h('p', { class: 'bad' }, s.error));
+  if (s.result) {
+    const r = s.result;
+    const diff = new Map(
+      r.changes.map((c) => [cellKey(c.date, c.role), { from: c.expect, to: c.names }]),
+    );
+    const merged: Table = new Map(r.snapshot);
+    for (const c of r.changes) merged.set(cellKey(c.date, c.role), c.names);
+    out.push(
+      h(
+        'div',
+        { class: 'panel' },
+        h('h2', {}, '排班結果（還沒寫進服事表）'),
+        h(
+          'p',
+          {},
+          r.message,
+          r.relaxed ? h('strong', { class: 'bad' }, '；有「一定要」的規則做不到，見下方 ❌') : null,
+        ),
+        h('p', {}, `跟表上比，有 ${r.changes.length} 格不一樣（黃色）。`),
+        h(
+          'div',
+          { class: 'toolbar' },
+          quarterTabs(),
+          h('span', { class: 'spacer' }),
+          h(
+            'button',
+            { class: 'primary', disabled: !r.changes.length || undefined, onclick: writeBack },
+            `寫進服事表（${r.changes.length} 格）`,
+          ),
+          h(
+            'button',
+            {
+              class: 'ghost',
+              onclick: () => {
+                state.solve = {
+                  running: false,
+                  phase: '',
+                  seconds: 0,
+                  best: null,
+                  bound: null,
+                  found: 0,
+                };
+                render();
+              },
+            },
+            '不要這個結果',
+          ),
+        ),
+        grid({ q: state.quarter, table: merged, diff }),
+        h('h3', {}, '逐條檢查'),
+        reportView(r.report),
+      ),
+    );
+  }
+  return out;
+}
+
+function viewCheck() {
+  if (!state.checkReport)
+    state.checkReport = check(
+      state.prep!,
+      state.table,
+      `# ${state.year} 服事表檢查（表上現在的內容）\n`,
+    );
+  return [
+    h(
+      'p',
+      { class: 'muted' },
+      '逐條檢查表上現在的內容（不管是程式排的還是人手改的）。檢查的程式跟排班的程式是分開寫的，才抓得到排班的錯。',
+    ),
+    reportView(state.checkReport),
+  ];
+}
+
+function viewConfig() {
+  const admin = state.me?.role === 'admin';
+  const ta = h(
+    'textarea',
+    { spellcheck: 'false', readonly: !admin || undefined, rows: 30 },
+    state.data!.yaml,
+  ) as HTMLTextAreaElement;
+  const msg = h(
+    'p',
+    { class: 'muted' },
+    state.prepError ? `目前的設定有問題：${state.prepError}` : '',
+  );
+  const validate = () => {
+    try {
+      const p = prepare(ta.value);
+      msg.className = 'good';
+      msg.textContent = `格式沒問題：${p.cfg.roles.size} 個崗位、${p.cfg.rules.length} 條規則、${p.services.length} 次聚會`;
+      return true;
+    } catch (e) {
+      msg.className = 'bad';
+      msg.textContent = (e as Error).message;
+      return false;
+    }
+  };
+  const save = async () => {
+    if (!validate()) return;
+    const summary = prompt('這次改了什麼？（會記在變更紀錄）', '修改設定');
+    if (summary === null) return;
+    try {
+      await api('PUT', `/years/${state.year}/config`, {
+        yaml: ta.value,
+        version: state.data!.version,
+        summary,
+      });
+      await loadYear();
+      setFlash('設定已存');
+    } catch (e) {
+      await failWrite(e);
+    }
+  };
+  return [
+    h(
+      'p',
+      { class: 'muted' },
+      '人員、崗位、規則、行事曆、不能服事都在這裡，格式跟排服事表 plugin 的 YAML 一樣（規則寫法見 plugin 的 references/rules.md）。',
+      admin ? '' : '只有管理員可以改。',
+    ),
+    ta,
+    msg,
+    h(
+      'div',
+      { class: 'toolbar' },
+      h('button', { class: 'ghost', onclick: validate }, '檢查格式'),
+      admin ? h('button', { class: 'primary', onclick: save }, '儲存') : null,
+      h(
+        'span',
+        { class: 'muted' },
+        `最後修改：${fmtTime(state.data!.updatedAt)} ${state.data!.updatedBy ?? ''}`,
+      ),
+    ),
+  ];
+}
+
+function viewMembers() {
+  const email = h('input', {
+    type: 'email',
+    placeholder: 'Google 帳號的 email',
+    required: true,
+  }) as HTMLInputElement;
+  const name = h('input', { placeholder: '名字（可不填）' }) as HTMLInputElement;
+  const role = h(
+    'select',
+    {},
+    h('option', { value: 'scheduler' }, '排班者'),
+    h('option', { value: 'admin' }, '管理員'),
+  ) as HTMLSelectElement;
+  const invite = async (e: Event) => {
+    e.preventDefault();
+    try {
+      await api('POST', '/members', { email: email.value, name: name.value, role: role.value });
+      state.members = await api('GET', '/members');
+      setFlash(`已邀請 ${email.value}`);
+    } catch (err) {
+      alert((err as Error).message);
+    }
+  };
+  return [
+    h(
+      'p',
+      { class: 'muted' },
+      '這裡管理排服事表的權限（網站最高管理員自動具備管理員權限）。排班者可以改服事表、寫回排班結果；管理員另外可以改設定和管理成員。被邀請的人用教會官網的 Google 或 LINE 帳號登入就能使用。',
+    ),
+    h(
+      'form',
+      { class: 'toolbar', onsubmit: invite },
+      email,
+      name,
+      role,
+      h('button', { class: 'primary', type: 'submit' }, '邀請'),
+    ),
+    h(
+      'table',
+      { class: 'list' },
+      h(
+        'tr',
+        {},
+        h('th', {}, 'email'),
+        h('th', {}, '名字'),
+        h('th', {}, '角色'),
+        h('th', {}, '邀請人'),
+        h('th', {}, ''),
+      ),
+      state.members.map((m) =>
+        h(
+          'tr',
+          {},
+          h('td', {}, m.email),
+          h('td', {}, m.name),
+          h('td', {}, ROLE_NAME[m.role as 'admin'] ?? m.role),
+          h('td', {}, m.invited_by ?? ''),
+          h(
+            'td',
+            {},
+            m.email === state.me!.email
+              ? h('span', { class: 'muted' }, '你')
+              : h(
+                  'button',
+                  {
+                    class: 'ghost',
+                    onclick: async () => {
+                      if (!confirm(`要移除 ${m.email} 嗎？`)) return;
+                      try {
+                        await api('DELETE', `/members/${encodeURIComponent(m.email)}`);
+                        state.members = await api('GET', '/members');
+                        render();
+                      } catch (err) {
+                        alert((err as Error).message);
+                      }
+                    },
+                  },
+                  '移除',
+                ),
+          ),
+        ),
+      ),
+    ),
+  ];
+}
+
+function viewChanges() {
+  return h(
+    'table',
+    { class: 'list' },
+    h('tr', {}, h('th', {}, '時間'), h('th', {}, '誰'), h('th', {}, '做了什麼')),
+    state.changes.map((c) =>
+      h(
+        'tr',
+        {},
+        h('td', { class: 'nowrap' }, fmtTime(c.at)),
+        h('td', {}, c.who),
+        h(
+          'td',
+          {},
+          c.detail
+            ? h('details', {}, h('summary', {}, c.summary), h('pre', {}, prettyDetail(c)))
+            : c.summary,
+        ),
+      ),
+    ),
+  );
+}
+
+function prettyDetail(c: { action: string; detail: string }) {
+  if (c.action !== 'cells') return c.detail;
+  try {
+    return (
+      JSON.parse(c.detail) as Array<{ date: string; role: string; from: string[]; to: string[] }>
+    )
+      .map(
+        (x) =>
+          `${label(x.date)} ${x.role}：${x.from.join('、') || '空白'} → ${x.to.join('、') || '空白'}`,
+      )
+      .join('\n');
+  } catch {
+    return c.detail;
+  }
+}
+
+function viewNewYear() {
+  const year = h('input', {
+    type: 'number',
+    value: new Date().getFullYear() + 1,
+  }) as HTMLInputElement;
+  const ta = h('textarea', {
+    rows: 20,
+    placeholder: '貼上設定檔（YAML）',
+    spellcheck: 'false',
+  }) as HTMLTextAreaElement;
+  return h(
+    'div',
+    { class: 'panel' },
+    h('h2', {}, '建立新的一年'),
+    state.me?.role !== 'admin'
+      ? h('p', {}, '還沒有任何一年的資料，請管理員建立。')
+      : [
+          h('label', {}, '年份 ', year),
+          ta,
+          h(
+            'button',
+            {
+              class: 'primary',
+              onclick: async () => {
+                try {
+                  await api('POST', '/years', { year: Number(year.value), yaml: ta.value });
+                  location.search = `?year=${year.value}`;
+                } catch (e) {
+                  alert((e as Error).message);
+                }
+              },
+            },
+            '建立',
+          ),
+        ],
+  );
+}
+
+const VIEWS: Array<[string, string, () => Child]> = [
+  ['table', '服事表', viewTable],
+  ['solve', '排班', viewSolve],
+  ['check', '檢查', viewCheck],
+  ['config', '設定', viewConfig],
+  ['changes', '變更紀錄', viewChanges],
+  ['members', '成員', viewMembers],
+];
+
+async function go(view: string) {
+  state.view = view;
+  location.hash = view;
+  state.flash = '';
+  if (view === 'members' && state.me?.role === 'admin')
+    state.members = await api('GET', '/members');
+  if (view === 'changes') state.changes = await api('GET', `/years/${state.year}/changes`);
+  render();
+}
+
+// ---------- 畫面 ----------
+function themePicker() {
+  const opts: Array<[ThemePref, string]> = [
+    ['auto', '🌓 跟系統設定'],
+    ['light', '☀️ 淺色'],
+    ['dark', '🌙 深色'],
+  ];
+  return h(
+    'label',
+    { class: 'theme', title: '畫面顏色' },
+    h(
+      'select',
+      {
+        'aria-label': '畫面顏色',
+        onchange: (e: Event) => setPref((e.target as HTMLSelectElement).value as ThemePref),
+      },
+      opts.map(([v, t]) => h('option', { value: v, selected: getPref() === v || undefined }, t)),
+    ),
+  );
+}
+
+function render() {
+  const root = document.getElementById('app')!;
+  const scroll = (document.querySelector('.grid-wrap') as HTMLElement | null)?.scrollLeft ?? 0;
+  root.replaceChildren();
+  if (state.fatal) {
+    root.append(
+      h(
+        'div',
+        { class: 'panel' },
+        h('h1', {}, '茄典教會服事表'),
+        h('p', { class: 'bad' }, state.fatal),
+      ),
+    );
+    return;
+  }
+  if (!state.me) return;
+  const views = VIEWS.filter(([k]) => k !== 'members' || state.me!.role === 'admin');
+  root.append(
+    h(
+      'header',
+      {},
+      h('h1', {}, '茄典教會服事表'),
+      state.years.length > 1
+        ? h(
+            'select',
+            {
+              onchange: (e: Event) => {
+                location.search = `?year=${(e.target as HTMLSelectElement).value}`;
+              },
+            },
+            state.years.map((y) =>
+              h(
+                'option',
+                { value: y.year, selected: y.year === state.year || undefined },
+                `${y.year} 年`,
+              ),
+            ),
+          )
+        : state.year
+          ? h('span', {}, `${state.year} 年`)
+          : null,
+      h(
+        'a',
+        { href: '/schedules', class: 'muted', style: 'margin-left:8px;text-decoration:none' },
+        '公開服事表',
+      ),
+      h(
+        'a',
+        { href: '/', class: 'muted', style: 'margin-left:8px;text-decoration:none' },
+        '回官網',
+      ),
+      h('span', { class: 'spacer' }),
+      themePicker(),
+      h(
+        'span',
+        { class: 'muted' },
+        `${state.me.name || state.me.email}（${ROLE_NAME[state.me.role]}）`,
+      ),
+    ),
+  );
+  if (!state.year) {
+    root.append(viewNewYear());
+    return;
+  }
+  root.append(
+    h(
+      'nav',
+      { class: 'tabs main' },
+      views.map(([k, name]) =>
+        h('button', { class: state.view === k ? 'on' : '', onclick: () => go(k) }, name),
+      ),
+    ),
+  );
+  if (state.flash) root.append(h('p', { class: 'flash' }, state.flash));
+  const v = views.find(([k]) => k === state.view) ?? views[0];
+  if (!state.prep && v[0] !== 'config' && v[0] !== 'changes') {
+    root.append(h('p', { class: 'bad' }, `設定檔有問題，先到「設定」修好：${state.prepError}`));
+    return;
+  }
+  const main = h('main', {}, v[2]());
+  root.append(main);
+  const g = document.querySelector('.grid-wrap') as HTMLElement | null;
+  if (g) g.scrollLeft = scroll;
+}
+
+window.addEventListener('hashchange', () => {
+  const v = location.hash.slice(1);
+  if (v && v !== state.view) go(v);
+});
+boot();

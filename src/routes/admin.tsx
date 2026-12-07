@@ -61,6 +61,7 @@ admin.get('/', (c) =>
         {[
           ['會友', '/admin/members', 'bi-people'],
           ['週報', '/admin/weeklies', 'bi-newspaper'],
+          ['排服事表', '/schedules/manage', 'bi-calendar2-week'],
           ['站台設定', '/admin/settings', 'bi-gear'],
         ].map(([label, href, icon]) => (
           <div class="col">

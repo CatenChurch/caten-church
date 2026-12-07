@@ -15,6 +15,7 @@ import {
   type ProfileInput,
 } from '../data/account';
 import { formatDateTime } from '../format';
+import { findMemberUpcomingDuties, resolveScheduleActor } from '../data/schedules';
 import { Page } from '../views/layout';
 
 /** Every route here requires a signed-in member. */
@@ -241,6 +242,64 @@ account.get('/logins', async (c) => {
           </div>
         )}
       </div>
+    ),
+  });
+});
+
+// --- My upcoming service duties ---
+
+account.get('/schedules', async (c) => {
+  const me = member(c);
+  const [profile, actor] = await Promise.all([
+    findProfile(c.env.DB, me.id),
+    resolveScheduleActor(c.env.DB, me),
+  ]);
+  const displayName = profile?.name?.trim() || me.name?.trim() || '';
+  const duties = displayName ? await findMemberUpcomingDuties(c.env.DB, displayName) : [];
+
+  return accountPage(c, {
+    title: '我的服事',
+    path: '/account/schedules',
+    lead: '依你的個人資料姓名比對即將到來的主日服事',
+    children: (
+      <>
+        <div class="d-flex flex-wrap gap-2 mb-3">
+          <a class="btn btn-outline-primary btn-sm" href="/schedules">
+            <i class="bi bi-calendar2-week me-1"></i>查看完整服事表
+          </a>
+          {actor && (
+            <a class="btn btn-primary btn-sm" href="/schedules/manage">
+              <i class="bi bi-sliders me-1"></i>進入排班工作台
+            </a>
+          )}
+        </div>
+        {!displayName ? (
+          <div class="card p-4">
+            <p class="mb-2">尚未填寫個人資料姓名，因此無法自動比對你的服事。</p>
+            <div>
+              <a class="btn btn-outline-primary btn-sm" href="/account/profile/edit">
+                前往填寫姓名
+              </a>
+            </div>
+          </div>
+        ) : duties.length === 0 ? (
+          <div class="card p-4 text-muted">目前沒有查到「{displayName}」即將到來的服事安排。</div>
+        ) : (
+          <div class="card">
+            <ul class="list-group list-group-flush">
+              {duties.map((duty) => (
+                <li class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2">
+                  <div>
+                    <strong class="me-2">{duty.label}</strong>
+                    <span class="badge text-bg-primary">{duty.role}</span>
+                  </div>
+                  <span class="text-muted small">{duty.names.join('、')}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </>
     ),
   });
 });

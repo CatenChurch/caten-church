@@ -20,6 +20,7 @@ export default defineConfig(async () => {
       }),
     ],
     test: {
+      exclude: ['node_modules/**', 'test/schedule/**'],
       setupFiles: ['./test/apply-migrations.ts'],
     },
   };

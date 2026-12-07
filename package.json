@@ -8,24 +8,30 @@
   },
   "scripts": {
     "postinstall": "wrangler types",
-    "predev": "wrangler d1 migrations apply DB --local",
+    "build:schedule": "node scripts/build-schedule.mjs",
+    "predev": "pnpm run build:schedule && wrangler d1 migrations apply DB --local",
     "dev": "wrangler dev",
-    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "deploy": "pnpm run build:schedule && wrangler d1 migrations apply DB --remote && wrangler deploy",
     "db:generate": "drizzle-kit generate",
-    "test": "vitest run",
-    "typecheck": "wrangler types && tsc -p .",
+    "test": "vitest run && vitest run --config vitest.schedule.config.ts",
+    "typecheck": "wrangler types && tsc -p . && tsc -p tsconfig.schedule-app.json && tsc -p tsconfig.schedule-solver.json",
     "format": "prettier --write .",
     "lint": "prettier --check ."
   },
   "dependencies": {
     "arctic": "^3.7.0",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.13.18"
+    "highs": "^1.16.0",
+    "hono": "^4.13.18",
+    "js-yaml": "^5.5.0",
+    "write-excel-file": "^4.1.1"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.8.2",
+    "@types/js-yaml": "^4.0.9",
     "@types/node": "^26.6.6",
     "drizzle-kit": "^0.31.11",
+    "esbuild": "^0.28.2",
     "prettier": "^3.10.1",
     "typescript": "^7.0.2",
     "vitest": "^5.1.0",

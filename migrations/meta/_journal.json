@@ -15,6 +15,13 @@
       "when": 1794916669604,
       "tag": "0001_secret_toxin",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796614211969,
+      "tag": "0002_broken_corsair",
+      "breakpoints": true
     }
   ]
 }

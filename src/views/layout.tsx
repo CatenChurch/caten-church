@@ -13,7 +13,7 @@ export interface Crumb {
   href: string;
 }
 
-export type NavKey = 'weeklies' | 'about' | 'contact' | 'tithing' | 'account';
+export type NavKey = 'weeklies' | 'schedules' | 'about' | 'contact' | 'tithing' | 'account';
 
 export interface PageProps {
   settings: Settings;
@@ -35,6 +35,7 @@ export interface PageProps {
 
 const NAV: { key: NavKey; label: string; href: string }[] = [
   { key: 'weeklies', label: '週報', href: '/weeklies' },
+  { key: 'schedules', label: '服事表', href: '/schedules' },
   { key: 'about', label: '關於我們', href: '/about' },
   { key: 'contact', label: '聚會與交通', href: '/contact' },
   { key: 'tithing', label: '奉獻', href: '/tithing' },
@@ -76,6 +77,9 @@ function AccountNav({ view, active }: { view: ViewState; active: boolean }) {
       <div class="dropdown-menu dropdown-menu-end shadow-sm">
         <a class="dropdown-item" href="/account/profile">
           <i class="bi bi-person me-2"></i>個人資料
+        </a>
+        <a class="dropdown-item" href="/account/schedules">
+          <i class="bi bi-calendar-check me-2"></i>我的服事
         </a>
         <a class="dropdown-item" href="/account/logins">
           <i class="bi bi-key me-2"></i>登入方式

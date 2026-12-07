@@ -1,0 +1,449 @@
+/* Google 風格：淺色、深色兩套。
+   自動：跟著使用者的系統設定（手機、電腦開了深色模式或「日落後自動切換」就會變深色），不用自己寫程式判斷。
+   手動選淺色／深色時，main.ts 在 <html> 加上 data-theme，蓋過系統設定。 */
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #f8f9fa;
+  --panel: #ffffff;
+  --fg: #202124;
+  --muted: #5f6368;
+  --line: #dadce0;
+  --accent: #1a73e8;
+  --accent-ink: #ffffff;
+  --accent-soft: #e8f0fe;
+  --accent-text: #1967d2;
+  --good: #188038;
+  --bad: #d93025;
+  --warn: #b06000;
+  --changed: #fef7e0;
+  --changed-line: #f9ab00;
+  --fixed: #f1f3f4;
+  --head: #f8f9fa;
+  --hatch: #f1f3f4;
+  --flash: #e6f4ea;
+  --shadow: 0 1px 2px rgba(60, 64, 67, 0.3), 0 1px 3px 1px rgba(60, 64, 67, 0.15);
+}
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #202124;
+  --surface: #292a2d;
+  --panel: #292a2d;
+  --fg: #e8eaed;
+  --muted: #9aa0a6;
+  --line: #3c4043;
+  --accent: #8ab4f8;
+  --accent-ink: #202124;
+  --accent-soft: rgba(138, 180, 248, 0.16);
+  --accent-text: #8ab4f8;
+  --good: #81c995;
+  --bad: #f28b82;
+  --warn: #fdd663;
+  --changed: #3d3520;
+  --changed-line: #fdd663;
+  --fixed: #303134;
+  --head: #303134;
+  --hatch: #2d2e31;
+  --flash: rgba(129, 201, 149, 0.15);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 1px 3px 1px rgba(0, 0, 0, 0.15);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --bg: #202124;
+    --surface: #292a2d;
+    --panel: #292a2d;
+    --fg: #e8eaed;
+    --muted: #9aa0a6;
+    --line: #3c4043;
+    --accent: #8ab4f8;
+    --accent-ink: #202124;
+    --accent-soft: rgba(138, 180, 248, 0.16);
+    --accent-text: #8ab4f8;
+    --good: #81c995;
+    --bad: #f28b82;
+    --warn: #fdd663;
+    --changed: #3d3520;
+    --changed-line: #fdd663;
+    --fixed: #303134;
+    --head: #303134;
+    --hatch: #2d2e31;
+    --flash: rgba(129, 201, 149, 0.15);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 1px 3px 1px rgba(0, 0, 0, 0.15);
+  }
+}
+html {
+  font:
+    15px/1.6 'Google Sans',
+    Roboto,
+    'Noto Sans TC',
+    'PingFang TC',
+    'Microsoft JhengHei',
+    system-ui,
+    sans-serif;
+  color: var(--fg);
+  background: var(--bg);
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+#app {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 0 16px 48px;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 0;
+}
+header h1 {
+  font-size: 22px;
+  font-weight: 400;
+  margin: 0;
+}
+header h1::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  margin-right: 10px;
+  vertical-align: 3px;
+}
+h2 {
+  font-size: 18px;
+  font-weight: 500;
+  margin: 4px 0 8px;
+}
+h3 {
+  font-size: 14px;
+  font-weight: 500;
+  margin: 16px 0 6px;
+}
+.spacer {
+  flex: 1;
+}
+.muted {
+  color: var(--muted);
+  font-size: 13px;
+}
+.good {
+  color: var(--good);
+}
+.bad {
+  color: var(--bad);
+}
+.warn {
+  color: var(--warn);
+}
+.flash {
+  background: var(--flash);
+  color: var(--good);
+  padding: 8px 14px;
+  border-radius: 8px;
+}
+
+button,
+select,
+input,
+textarea {
+  font: inherit;
+  color: var(--fg);
+}
+button {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: 6px 16px;
+  border-radius: 18px;
+  cursor: pointer;
+  font-weight: 500;
+  font-size: 14px;
+  color: var(--accent-text);
+}
+button:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button.primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+button.primary:hover:not(:disabled) {
+  background: var(--accent);
+  box-shadow: var(--shadow);
+}
+button.ghost {
+  background: transparent;
+}
+input,
+select {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: var(--panel);
+}
+input:focus,
+select:focus,
+textarea:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+textarea {
+  width: 100%;
+  font:
+    13px/1.5 'Roboto Mono',
+    ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+  background: var(--panel);
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.tabs button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 18px;
+}
+.tabs button:hover {
+  background: var(--accent-soft);
+}
+.tabs button.on {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+nav.main {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+}
+.theme select {
+  border-radius: 18px;
+  font-size: 13px;
+  padding: 4px 10px;
+}
+
+.toolbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px 18px;
+  margin: 12px 0;
+}
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.checks label {
+  white-space: nowrap;
+}
+input[type='checkbox'] {
+  accent-color: var(--accent);
+}
+
+.grid-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+table {
+  border-collapse: collapse;
+}
+.grid {
+  font-size: 13px;
+  min-width: 100%;
+}
+.grid th,
+.grid td {
+  border: 1px solid var(--line);
+  padding: 5px 6px;
+  text-align: center;
+  min-width: 64px;
+  vertical-align: middle;
+}
+.grid tr:first-child th {
+  border-top: 0;
+}
+.grid tr > :first-child {
+  border-left: 0;
+}
+.grid tr > :last-child {
+  border-right: 0;
+}
+.grid tbody tr:last-child td,
+.grid tbody tr:last-child th {
+  border-bottom: 0;
+}
+.grid thead th {
+  background: var(--head);
+  font-weight: 500;
+  position: sticky;
+  top: 0;
+}
+.grid th.sticky {
+  position: sticky;
+  left: 0;
+  background: var(--head);
+  z-index: 1;
+  text-align: left;
+  white-space: nowrap;
+  min-width: 72px;
+  font-weight: 500;
+}
+.grid tr.tags td {
+  font-size: 12px;
+  color: var(--accent-text);
+}
+.grid th.extra {
+  background: var(--accent-soft);
+}
+.grid .tag {
+  font-size: 11px;
+  font-weight: normal;
+  color: var(--accent-text);
+}
+.grid td.editable {
+  cursor: pointer;
+}
+.grid td.editable:hover {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.grid td.fixed {
+  background: var(--fixed);
+  color: var(--muted);
+}
+.grid td.changed {
+  background: var(--changed);
+  box-shadow: inset 3px 0 0 var(--changed-line);
+}
+.grid td.na {
+  background: repeating-linear-gradient(
+    45deg,
+    transparent,
+    transparent 4px,
+    var(--hatch) 4px,
+    var(--hatch) 8px
+  );
+}
+.grid td.editing input {
+  width: 9em;
+  padding: 2px 6px;
+}
+
+.report ul.rules {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.report ul.rules > li {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 0;
+}
+.report ul.rules > li.bad summary {
+  color: var(--bad);
+  font-weight: 500;
+}
+.report ul.rules > li.warn summary {
+  color: var(--warn);
+}
+.report summary {
+  cursor: pointer;
+}
+.report details ul {
+  margin: 4px 0 4px 1.2em;
+  font-size: 13px;
+}
+.stats td,
+.stats th,
+.list td,
+.list th {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 10px;
+  text-align: left;
+}
+.stats th,
+.list th {
+  font-weight: 500;
+  color: var(--muted);
+}
+.stats td:not(:first-child),
+.stats th:not(:first-child) {
+  text-align: right;
+}
+.list {
+  width: 100%;
+  background: var(--panel);
+  border-radius: 12px;
+}
+.list pre {
+  white-space: pre-wrap;
+  font-size: 12px;
+  max-height: 400px;
+  overflow: auto;
+  background: var(--surface);
+  padding: 8px;
+  border-radius: 8px;
+}
+.nowrap {
+  white-space: nowrap;
+}
+progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
+.spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  vertical-align: -2px;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 640px) {
+  #app {
+    padding: 0 8px 32px;
+  }
+  header h1 {
+    font-size: 18px;
+  }
+}
