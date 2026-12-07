@@ -215,6 +215,14 @@ schedules.get('/manage', async (c) => {
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>茄典教會服事表｜排班工作台</title>
+        <meta name="theme-color" content="#9c3d2e" />
+        <link rel="icon" type="image/png" href="/brand.png" />
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700&display=swap"
+        />
         <script>
           {raw(
             'try { var t = localStorage.getItem("service-schedule-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}',
