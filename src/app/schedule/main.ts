@@ -161,6 +161,8 @@ async function boot() {
   const want = Number(new URLSearchParams(location.search).get('year'));
   state.year = state.years.find((y) => y.year === want)?.year ?? state.years[0]?.year ?? 0;
   if (state.year) await loadYear();
+  if (state.view === 'members' && state.me?.role === 'admin')
+    state.members = await api('GET', '/members');
   render();
 }
 
@@ -989,47 +991,51 @@ function viewMembers() {
       h('button', { class: 'primary', type: 'submit' }, '邀請'),
     ),
     h(
-      'table',
-      { class: 'list' },
+      'div',
+      { class: 'table-wrap' },
       h(
-        'tr',
-        {},
-        h('th', {}, 'email'),
-        h('th', {}, '名字'),
-        h('th', {}, '角色'),
-        h('th', {}, '邀請人'),
-        h('th', {}, ''),
-      ),
-      state.members.map((m) =>
+        'table',
+        { class: 'list' },
         h(
           'tr',
           {},
-          h('td', {}, m.email),
-          h('td', {}, m.name),
-          h('td', {}, ROLE_NAME[m.role as 'admin'] ?? m.role),
-          h('td', {}, m.invited_by ?? ''),
+          h('th', {}, 'email'),
+          h('th', {}, '名字'),
+          h('th', {}, '角色'),
+          h('th', {}, '邀請人'),
+          h('th', {}, ''),
+        ),
+        state.members.map((m) =>
           h(
-            'td',
+            'tr',
             {},
-            m.email === state.me!.email
-              ? h('span', { class: 'muted' }, '你')
-              : h(
-                  'button',
-                  {
-                    class: 'ghost',
-                    onclick: async () => {
-                      if (!confirm(`要移除 ${m.email} 嗎？`)) return;
-                      try {
-                        await api('DELETE', `/members/${encodeURIComponent(m.email)}`);
-                        state.members = await api('GET', '/members');
-                        render();
-                      } catch (err) {
-                        alert((err as Error).message);
-                      }
+            h('td', {}, m.email),
+            h('td', {}, m.name),
+            h('td', {}, ROLE_NAME[m.role as 'admin'] ?? m.role),
+            h('td', {}, m.invited_by ?? ''),
+            h(
+              'td',
+              {},
+              m.email === state.me!.email
+                ? h('span', { class: 'muted' }, '你')
+                : h(
+                    'button',
+                    {
+                      class: 'ghost',
+                      onclick: async () => {
+                        if (!confirm(`要移除 ${m.email} 嗎？`)) return;
+                        try {
+                          await api('DELETE', `/members/${encodeURIComponent(m.email)}`);
+                          state.members = await api('GET', '/members');
+                          render();
+                        } catch (err) {
+                          alert((err as Error).message);
+                        }
+                      },
                     },
-                  },
-                  '移除',
-                ),
+                    '移除',
+                  ),
+            ),
           ),
         ),
       ),
@@ -1039,21 +1045,25 @@ function viewMembers() {
 
 function viewChanges() {
   return h(
-    'table',
-    { class: 'list' },
-    h('tr', {}, h('th', {}, '時間'), h('th', {}, '誰'), h('th', {}, '做了什麼')),
-    state.changes.map((c) =>
-      h(
-        'tr',
-        {},
-        h('td', { class: 'nowrap' }, fmtTime(c.at)),
-        h('td', {}, c.who),
+    'div',
+    { class: 'table-wrap' },
+    h(
+      'table',
+      { class: 'list' },
+      h('tr', {}, h('th', {}, '時間'), h('th', {}, '誰'), h('th', {}, '做了什麼')),
+      state.changes.map((c) =>
         h(
-          'td',
+          'tr',
           {},
-          c.detail
-            ? h('details', {}, h('summary', {}, c.summary), h('pre', {}, prettyDetail(c)))
-            : c.summary,
+          h('td', { class: 'nowrap' }, fmtTime(c.at)),
+          h('td', {}, c.who),
+          h(
+            'td',
+            {},
+            c.detail
+              ? h('details', {}, h('summary', {}, c.summary), h('pre', {}, prettyDetail(c)))
+              : c.summary,
+          ),
         ),
       ),
     ),
@@ -1078,12 +1088,15 @@ function prettyDetail(c: { action: string; detail: string }) {
 
 function viewNewYear() {
   const year = h('input', {
+    id: 'new-year-input',
+    class: 'field-year',
     type: 'number',
     value: new Date().getFullYear() + 1,
   }) as HTMLInputElement;
   const ta = h('textarea', {
-    rows: 20,
-    placeholder: '貼上設定檔（YAML）',
+    id: 'new-year-yaml',
+    rows: 14,
+    placeholder: '貼上該年度的設定檔（YAML）',
     spellcheck: 'false',
   }) as HTMLTextAreaElement;
   return h(
@@ -1091,26 +1104,47 @@ function viewNewYear() {
     { class: 'panel' },
     h('h2', {}, '建立新的一年'),
     state.me?.role !== 'admin'
-      ? h('p', {}, '還沒有任何一年的資料，請管理員建立。')
-      : [
-          h('label', {}, '年份 ', year),
-          ta,
+      ? h('p', { class: 'muted' }, '還沒有任何一年的資料，請教會管理員建立。')
+      : h(
+          'div',
+          { class: 'form-stack' },
           h(
-            'button',
-            {
-              class: 'primary',
-              onclick: async () => {
-                try {
-                  await api('POST', '/years', { year: Number(year.value), yaml: ta.value });
-                  location.search = `?year=${year.value}`;
-                } catch (e) {
-                  alert((e as Error).message);
-                }
-              },
-            },
-            '建立',
+            'div',
+            { class: 'field-group' },
+            h('label', { class: 'field-label', for: 'new-year-input' }, '年份'),
+            year,
           ),
-        ],
+          h(
+            'div',
+            { class: 'field-group' },
+            h('label', { class: 'field-label', for: 'new-year-yaml' }, '設定檔（YAML）'),
+            h(
+              'p',
+              { class: 'muted' },
+              '貼上包含人員、崗位、規則與聚會日期的 YAML 設定檔，建立後就能開始排班與編輯。',
+            ),
+            ta,
+          ),
+          h(
+            'div',
+            { class: 'form-actions' },
+            h(
+              'button',
+              {
+                class: 'primary',
+                onclick: async () => {
+                  try {
+                    await api('POST', '/years', { year: Number(year.value), yaml: ta.value });
+                    location.search = `?year=${year.value}`;
+                  } catch (e) {
+                    alert((e as Error).message);
+                  }
+                },
+              },
+              '建立年度',
+            ),
+          ),
+        ),
   );
 }
 
@@ -1129,7 +1163,8 @@ async function go(view: string) {
   state.flash = '';
   if (view === 'members' && state.me?.role === 'admin')
     state.members = await api('GET', '/members');
-  if (view === 'changes') state.changes = await api('GET', `/years/${state.year}/changes`);
+  if (view === 'changes' && state.year)
+    state.changes = await api('GET', `/years/${state.year}/changes`);
   render();
 }
 
@@ -1174,47 +1209,69 @@ function render() {
   root.append(
     h(
       'header',
-      {},
-      h('h1', {}, '茄典教會服事表'),
-      state.years.length > 1
-        ? h(
-            'select',
-            {
-              onchange: (e: Event) => {
-                location.search = `?year=${(e.target as HTMLSelectElement).value}`;
+      { class: 'wb-header' },
+      h(
+        'div',
+        { class: 'wb-brand' },
+        h('h1', {}, '茄典教會服事表'),
+        state.years.length > 1
+          ? h(
+              'select',
+              {
+                'aria-label': '切換年份',
+                onchange: (e: Event) => {
+                  location.search = `?year=${(e.target as HTMLSelectElement).value}`;
+                },
               },
-            },
-            state.years.map((y) =>
-              h(
-                'option',
-                { value: y.year, selected: y.year === state.year || undefined },
-                `${y.year} 年`,
+              state.years.map((y) =>
+                h(
+                  'option',
+                  { value: y.year, selected: y.year === state.year || undefined },
+                  `${y.year} 年`,
+                ),
               ),
-            ),
-          )
-        : state.year
-          ? h('span', {}, `${state.year} 年`)
-          : null,
-      h(
-        'a',
-        { href: '/schedules', class: 'muted', style: 'margin-left:8px;text-decoration:none' },
-        '公開服事表',
+            )
+          : state.year
+            ? h('span', { class: 'wb-year-badge' }, `${state.year} 年`)
+            : null,
       ),
       h(
-        'a',
-        { href: '/', class: 'muted', style: 'margin-left:8px;text-decoration:none' },
-        '回官網',
-      ),
-      h('span', { class: 'spacer' }),
-      themePicker(),
-      h(
-        'span',
-        { class: 'muted' },
-        `${state.me.name || state.me.email}（${ROLE_NAME[state.me.role]}）`,
+        'div',
+        { class: 'wb-controls' },
+        h('a', { href: '/schedules', class: 'wb-nav-link' }, '公開服事表'),
+        h('a', { href: '/', class: 'wb-nav-link' }, '回官網'),
+        themePicker(),
+        h(
+          'span',
+          { class: 'wb-user' },
+          `${state.me.name || state.me.email} · ${ROLE_NAME[state.me.role]}`,
+        ),
       ),
     ),
   );
   if (!state.year) {
+    if (state.me.role === 'admin') {
+      const activeEmpty = state.view === 'members' ? 'members' : 'new';
+      root.append(
+        h(
+          'nav',
+          { class: 'tabs main' },
+          h(
+            'button',
+            { class: activeEmpty === 'new' ? 'on' : '', onclick: () => go('table') },
+            '建立年度',
+          ),
+          h(
+            'button',
+            { class: activeEmpty === 'members' ? 'on' : '', onclick: () => go('members') },
+            '成員',
+          ),
+        ),
+      );
+      if (state.flash) root.append(h('p', { class: 'flash' }, state.flash));
+      root.append(h('main', {}, activeEmpty === 'members' ? viewMembers() : viewNewYear()));
+      return;
+    }
     root.append(viewNewYear());
     return;
   }
