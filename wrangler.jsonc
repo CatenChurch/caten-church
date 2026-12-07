@@ -7,7 +7,7 @@
   // With a route set, the workers.dev address is off.
   "routes": [{ "pattern": "caten-church.org", "custom_domain": true }],
   "compatibility_date": "2026-10-01",
-  "observability": { "enabled": true },
+  "observability": { "enabled": true, "traces": { "enabled": true } },
   // Static files (logo, favicon, stylesheet); every other path goes to the Worker
   "assets": { "directory": "./public" },
   "d1_databases": [

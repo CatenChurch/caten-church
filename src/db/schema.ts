@@ -1,5 +1,12 @@
 import { sql } from 'drizzle-orm';
-import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import {
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
 
 /** All timestamps are UTC ISO-8601 text (`2026-11-17T03:00:00.000Z`), so they compare as strings. */
 const now = sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
@@ -107,3 +114,63 @@ export const settingChanges = sqliteTable('setting_changes', {
   userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
   createdAt: text('created_at').notNull().default(now),
 });
+
+// --- Service schedule (服事表) ---
+
+/**
+ * Who may manage or edit the service schedule besides site admins (`users.isAdmin`).
+ * Keyed by lowercase email so people can be invited before their first sign-in.
+ */
+export const scheduleMembers = sqliteTable('schedule_members', {
+  email: text('email').primaryKey(),
+  name: text('name').notNull().default(''),
+  /** `'admin'` (maintainer: config + members + schedule) or `'scheduler'` (schedule + cells). */
+  role: text('role').notNull(),
+  invitedBy: text('invited_by'),
+  createdAt: text('created_at').notNull().default(now),
+});
+
+/** One YAML configuration per year; `version` guards concurrent config edits. */
+export const scheduleYears = sqliteTable('schedule_years', {
+  year: integer('year').primaryKey(),
+  configYaml: text('config_yaml').notNull(),
+  version: integer('version').notNull().default(1),
+  updatedAt: text('updated_at').notNull().default(now),
+  updatedBy: text('updated_by'),
+});
+
+/** One row per filled (year, date, role) cell; `names` is a JSON string array. */
+export const scheduleCells = sqliteTable(
+  'schedule_cells',
+  {
+    year: integer('year')
+      .notNull()
+      .references(() => scheduleYears.year, { onDelete: 'cascade' }),
+    /** `YYYY-MM-DD` */
+    date: text('date').notNull(),
+    role: text('role').notNull(),
+    names: text('names').notNull(),
+    updatedAt: text('updated_at').notNull().default(now),
+    updatedBy: text('updated_by'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.year, t.date, t.role] }),
+    index('schedule_cells_date').on(t.date),
+  ],
+);
+
+/** Audit log of schedule edits, solver write-backs, config changes, and member changes. */
+export const scheduleChanges = sqliteTable(
+  'schedule_changes',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    year: integer('year'),
+    at: text('at').notNull().default(now),
+    who: text('who').notNull(),
+    /** `'config'`, `'cells'`, `'solve'`, or `'member'` */
+    action: text('action').notNull(),
+    summary: text('summary').notNull(),
+    detail: text('detail'),
+  },
+  (t) => [index('schedule_changes_year').on(t.year, t.id)],
+);

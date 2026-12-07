@@ -37,7 +37,9 @@ site.get('/sitemap.xml', async (c) => {
     .orderBy(desc(weeklies.id));
 
   const urls: { path: string; lastmod?: string }[] = [
-    ...['/', '/about', '/contact', '/tithing', '/term', '/weeklies'].map((path) => ({ path })),
+    ...['/', '/about', '/contact', '/tithing', '/term', '/weeklies', '/schedules'].map((path) => ({
+      path,
+    })),
     ...weeklyRows.map((row) => ({ path: `/weeklies/${row.id}`, lastmod: row.updatedAt })),
   ];
   const body =

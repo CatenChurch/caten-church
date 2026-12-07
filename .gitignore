@@ -5,6 +5,8 @@ node_modules/
 *.log
 .DS_Store
 worker-configuration.d.ts
+dist/
+public/schedules/assets/
 # Exports of the production database contain member personal data
 dump/
 import.sql

@@ -25,15 +25,18 @@ pnpm format
 
 ## 目錄
 
-| 路徑               | 內容                                              |
-| ------------------ | ------------------------------------------------- |
-| `src/routes/`      | 頁面路由與畫面                                    |
-| `src/data/`        | 資料查詢與規則，不含 HTML                         |
-| `src/db/schema.ts` | 資料表定義                                        |
-| `src/settings.ts`  | 站台設定的預設值；`settings` 表裡的值會覆蓋預設值 |
-| `src/views/`       | 共用版面與元件                                    |
-| `migrations/`      | D1 migrations（由 Drizzle 產生）                  |
-| `scripts/import/`  | 從 Rails 的 Postgres 匯入資料                     |
+| 路徑                | 內容                                                                                                |
+| ------------------- | --------------------------------------------------------------------------------------------------- |
+| `src/routes/`       | 頁面路由與畫面（含公開服事表 `/schedules`、排班工作台 `/schedules/manage`、API `/api/schedules/*`） |
+| `src/data/`         | 資料查詢與規則，不含 HTML                                                                           |
+| `src/schedule/`     | 純 TypeScript 排班核心（讀設定、建模型、逐條檢查）                                                  |
+| `src/solver/`       | HiGHS WebAssembly 轉接層與瀏覽器 Web Worker                                                         |
+| `src/app/schedule/` | 排班工作台前端（`esbuild` 打包至 `public/schedules/assets/`）                                       |
+| `src/db/schema.ts`  | 資料表定義                                                                                          |
+| `src/settings.ts`   | 站台設定的預設值；`settings` 表裡的值會覆蓋預設值                                                   |
+| `src/views/`        | 共用版面與元件                                                                                      |
+| `migrations/`       | D1 migrations（由 Drizzle 產生）                                                                    |
+| `scripts/import/`   | 從 Rails 的 Postgres 匯入資料                                                                       |
 
 ## 進度
 
@@ -42,6 +45,7 @@ pnpm format
 - [x] OAuth 登入與會員中心：個人資料、登入方式（可綁定多種）。Google、LINE 已上線；Facebook 見下方
 - [x] 每月 25 號寄下月壽星名單給管理員（Cloudflare Email Sending 原生 `send_email` binding；Workers Free 方案需將每位管理員信箱加入 Cloudflare 已驗證目的地）
 - [x] 後台：會友（搜尋、檢視、編輯、匯出 CSV、設為管理員、合併重複帳號）、週報管理（PDF 上傳到 R2，上限 10 MB）、站台設定（含修改紀錄與 logo、favicon、頁首背景圖上傳）
+- [x] 主日服事表與排班工作台（2026-12-07 併入主站，取代獨立 `serve.caten-church.org`）：公開服事表 `/schedules`、會員中心「我的服事」`/account/schedules`、排班工作台 `/schedules/manage` 與 RESTful API `/api/schedules/*`（瀏覽器 Web Worker 跑 HiGHS 排班，共用主站 Google／LINE 登入）
 - [x] `sitemap.xml`、`robots.txt`、Google Search Console 驗證網址
 - [x] 正式的 D1 與 R2（亞太區）
 - [x] 切換 `caten-church.org`（2026-12-05 上線，含 Always Use HTTPS 與 `www` 301 轉址；移除 `beta.caten-church.org`）

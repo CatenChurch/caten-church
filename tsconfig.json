@@ -15,5 +15,6 @@
     "jsx": "react-jsx",
     "jsxImportSource": "hono/jsx"
   },
-  "include": ["src", "test", "scripts", "worker-configuration.d.ts"]
+  "include": ["src", "test", "scripts", "worker-configuration.d.ts"],
+  "exclude": ["src/app/schedule", "src/solver", "test/schedule", "scripts/cli.ts"]
 }

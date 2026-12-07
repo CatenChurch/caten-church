@@ -1,0 +1,271 @@
+# 範例設定檔：名字都是假的，規則的寫法照茄典教會 2027 年的排班規則。
+# 真正的設定檔有會友名字，放在教會的 Google 雲端，不放進這個 repo。
+# 每條規則的 text 是原本的文字；type 以下是給程式看的寫法（見 plugin README「規則怎麼寫」）。
+# hard: false 代表「盡量」，沒寫就是「一定要」。
+
+year: 2027
+
+groups:
+  執事: [王小明, 李美玲, 張志強, 劉淑芬, 陳建國, 楊雅婷, 黃俊傑, 趙怡君, 吳家豪, 周佩珊, 徐冠宇, 孫欣怡, 馬宗翰]
+  長老: [朱雅雯, 胡承恩, 郭思妤, 何柏翰, 高詩涵]
+  小會書記: [郭思妤]
+  婦女長執: [王小明, 張志強, 黃俊傑, 孫欣怡, 胡承恩]
+  松年長執: [朱雅雯, 高詩涵]
+
+roles:
+  - {name: 主禮, input: true}
+  - {name: 司會, pool: [group:執事]}
+  - {name: 司獻, pool: [group:執事], count: 3}
+  - {name: 領唱, input: true}
+  - {name: 司琴, pool: [馬宗翰, 林彥廷, 羅佳穎, 鄭冠廷, 梁宜蓁]}
+  - {name: 打鼓, pool: [謝子軒, 宋品妍, 唐宇翔, 許心怡, 韓哲瑋, 陳建國]}
+  - {name: 主控, pool: [韓哲瑋, 陳建國, 李美玲, 馮韻如]}
+  - {name: 副控, pool: [馬宗翰, 周佩珊, 鄧昱辰, 曹珮瑜, 楊雅婷]}
+  - {name: 轉播, pool: [彭聖恩, 曾恩典, 楊雅婷, 李美玲, 蕭以馨]}
+  - {name: 投影, pool: [田約書, 董路加, 袁提多, 潘雅各, 于撒拉]}
+  - {name: 招待, input: true}
+  - {name: 兒童司琴, pool: [蔣以利, 鄭冠廷]}
+
+# 行事曆：有 --sheet 時會從試算表的「行事曆」列讀進來，這裡只放表上沒有的
+events:
+  2/7: 合併新春禮拜
+  2/14: 聖餐
+  2/21: 例行和會
+  3/7: 婦女主日
+  3/28: 復活節/聖餐
+
+# 特別聚會（規則 17：12/31 年末禱告會）
+extra_services:
+  - date: 12/31
+    name: 年末禱告會
+    roles: [領唱, 司琴, 打鼓, 主控, 副控, 投影]
+    need_input: [領唱]
+
+# 人手指定、不能改的格子（規則 14）。試算表上保留的格子會自動加進來
+fixed:
+  1/3: {領唱: 余約拿}
+  1/10: {領唱: 杜彼得}
+  1/17: {領唱: 余約拿}
+  1/24: {領唱: 杜彼得}
+  1/31: {領唱: 程西拉}
+  2/7: {領唱: 杜彼得}
+  2/14: {領唱: 葉保羅}
+  2/21: {領唱: 余約拿}
+  2/28: {領唱: 杜彼得}
+  3/7: {領唱: 余約拿}
+  3/14: {領唱: 程西拉}
+  3/21: {領唱: 余約拿}
+  3/28: {領唱: 蔡馬可}
+  # 12/31:
+  #   領唱: 某某某
+
+# 每季大家可以／不行服事的時間
+unavailable: {}
+  # 王小明: [Q2]                     # 整季不行
+  # 李小華: [3/7, 3/14]              # 某幾天不行
+  # 陳大同: ["2027-07-01~2027-08-15"]  # 一段期間不行
+
+rules:
+  # ===== 司會排班規則 =====
+  - id: 司會1
+    text: 司會要將一年的輪值一次排完，其他服事依司會排完和領唱開會決定順序後再依序排
+    type: note
+  - id: 司會2a
+    text: 遇聖餐（洗禮聖餐）、新春、復活節、設教禮拜、聖誕節由長老擔任司會
+    type: when
+    if: {event: [聖餐, 新春, 復活節, 設教, 聖誕]}
+    pool: {司會: [group:長老]}
+  - id: 司會2b
+    text: 一年內每位執事、長老至少要排一次司會
+    type: count
+    role: 司會
+    people: [group:執事, group:長老]
+    per: year
+    min: 1
+  - id: 司會3a
+    text: 例行和會須由小會書記當司會
+    type: when
+    if: {event: 例行和會}
+    pool: {司會: [group:小會書記]}
+  - id: 司會3b
+    text: 婦女主日須由婦女長執當司會
+    type: when
+    if: {event: 婦女主日}
+    pool: {司會: [group:婦女長執]}
+  - id: 司會3c
+    text: 松年主日須由松年長執當司會
+    type: when
+    if: {event: 松年主日}
+    pool: {司會: [group:松年長執]}
+  - id: 司會3d
+    text: 青少年主日司會先空白不填
+    type: when
+    if: {event: 青少年主日}
+    blank: [司會]
+  - id: 司會4
+    text: 節日依日期填在行事曆列（新春 2/7 等）
+    type: note
+  - id: 司會5
+    text: 每季的最後一週盡量不排李美玲、馬宗翰司會
+    type: when
+    hard: false
+    if: {last_of_quarter: true}
+    forbid: [{role: 司會, person: [李美玲, 馬宗翰]}]
+
+  # ===== 其他排班規則 =====
+  - id: "1"
+    text: 領唱由開會決定（一季一次），決定後再排其他服事同工
+    type: note
+  - id: "2"
+    text: 同一週司獻可和領唱或副控或打鼓重複外，其餘同一週其他服事皆不可重複
+    type: same_week_once
+    ignore_roles: [主禮, 招待]
+    allow_with: [[司獻, 領唱], [司獻, 副控], [司獻, 打鼓]]
+  - id: "3"
+    text: 蔡馬可帶領唱時，司琴林彥廷、打鼓宋品妍、主控韓哲瑋、副控馬宗翰、投影董路加、轉播李美玲必須固定
+    type: when
+    if: {role: 領唱, person: 蔡馬可}
+    require:
+      - {role: 司琴, person: 林彥廷}
+      - {role: 打鼓, person: 宋品妍}
+      - {role: 主控, person: 韓哲瑋}
+      - {role: 副控, person: 馬宗翰}
+      - {role: 投影, person: 董路加}
+      - {role: 轉播, person: 李美玲}
+  - id: 4a
+    text: 袁提多當週服事投影時曾恩典必須要轉播
+    type: when
+    if: {role: 投影, person: 袁提多}
+    require: [{role: 轉播, person: 曾恩典}]
+  - id: 4b
+    text: 曾恩典當週服事轉播時袁提多必須投影
+    type: when
+    if: {role: 轉播, person: 曾恩典}
+    require: [{role: 投影, person: 袁提多}]
+  - id: "5"
+    text: 若是余約拿領唱，司琴不排羅佳穎、投影不排袁提多和于撒拉、轉播不排曾恩典、副控不排周佩珊
+    type: when
+    if: {role: 領唱, person: 余約拿}
+    forbid:
+      - {role: 司琴, person: 羅佳穎}
+      - {role: 投影, person: [袁提多, 于撒拉]}
+      - {role: 轉播, person: 曾恩典}
+      - {role: 副控, person: 周佩珊}
+  - id: 6a
+    text: 若是杜彼得領唱時，投影盡量排于撒拉、司琴盡量不排馬宗翰
+    type: when
+    hard: false
+    if: {role: 領唱, person: 杜彼得}
+    require: [{role: 投影, person: 于撒拉}]
+    forbid: [{role: 司琴, person: 馬宗翰}]
+  - id: 6b
+    text: 若是杜彼得領唱時，副控不排曹珮瑜
+    type: when
+    if: {role: 領唱, person: 杜彼得}
+    forbid: [{role: 副控, person: 曹珮瑜}]
+  - id: "7"
+    text: 遇聖餐主日時，不排陳建國服事
+    type: when
+    if: {event: 聖餐}
+    forbid: [{role: "*", person: 陳建國}]
+  - id: "8"
+    text: 每月第一週，打鼓不排宋品妍（配合第 9 條，司琴也不排林彥廷）
+    type: when
+    if: {week_of_month: 1}
+    forbid:
+      - {role: 打鼓, person: 宋品妍}
+      - {role: 司琴, person: 林彥廷}
+  - id: "9"
+    text: 只要司琴是林彥廷，打鼓必須排宋品妍
+    type: when
+    if: {role: 司琴, person: 林彥廷}
+    require: [{role: 打鼓, person: 宋品妍}]
+  - id: 10a
+    text: 每季至少一次司琴馬宗翰搭配打鼓謝子軒
+    type: pair_count
+    per: quarter
+    min: 1
+    pair: [{role: 司琴, person: 馬宗翰}, {role: 打鼓, person: 謝子軒}]
+  - id: 10b
+    text: 有機會的話，當領唱是葉保羅或程西拉時排馬宗翰司琴、謝子軒鼓手、陳建國音控
+    type: when
+    hard: false
+    if: {role: 領唱, person: [葉保羅, 程西拉]}
+    require:
+      - {role: 司琴, person: 馬宗翰}
+      - {role: 打鼓, person: 謝子軒}
+      - {role: 主控, person: 陳建國}
+  - id: 11a
+    text: 投影同工每季服事次數要平均（田約書不算在內）
+    type: balance_role
+    hard: false
+    roles: [投影]
+    exclude: [田約書]
+    weight: 10
+  - id: 11b
+    text: 其他投影同工次數平均後仍有空位才排田約書投影
+    type: when
+    hard: false
+    forbid: [{role: 投影, person: 田約書}]
+    weight: 30
+  - id: 11c
+    text: 田約書每季最多兩次投影
+    type: count
+    role: 投影
+    person: 田約書
+    per: quarter
+    max: 2
+  - id: "12"
+    text: 鄧昱辰服事副控每季以兩次為限
+    type: count
+    role: 副控
+    person: 鄧昱辰
+    per: quarter
+    max: 2
+  - id: "13"
+    text: 所有人在每一季的服事量要盡量平均（與個人相比），不能某一季很少、另一季很多
+    type: balance_person
+    hard: false
+    ignore_roles: [主禮, 招待, 領唱]
+    tolerance: 2
+  - id: 預設1
+    text: （預設）同一崗位的同工每季輪流，次數盡量平均
+    type: balance_role
+    hard: false
+    exclude: [田約書]
+  - id: 預設2
+    text: （預設）服事不要集中在少數人身上：每季服事最多的人，次數越少越好
+    type: max_load
+    hard: false
+    ignore_roles: [主禮, 招待, 領唱]
+  - id: "14"
+    text: 服事表崗位已填寫名字（人為手動填寫）則不再更動
+    type: note
+  - id: "15"
+    text: 司獻每週由三位執事服事，每季每位執事都要輪值到
+    type: count
+    role: 司獻
+    people: [group:執事]
+    per: quarter
+    min: 1
+  - id: "16"
+    text: 同一人盡量減少連續兩週服事同一個崗位
+    type: no_consecutive
+    hard: false
+  - id: "17"
+    text: 12/31 年末禱告會另外排司琴、司鼓、音控、副控、投影；沒有領唱時要提醒
+    type: note
+
+  # ===== 兒童排班規則 =====
+  - id: 兒童1
+    text: 兒童的司琴由蔣以利和鄭冠廷輪替，鄭冠廷不可在同一週和上面任一服事重複
+    type: note
+  - id: 兒童2
+    text: 遇聖餐當週，兒童的主題、經文、領唱、司琴合併儲存格並填上 Happy Hour
+    type: when
+    if: {event: 聖餐}
+    blank: [兒童司琴]
+    fill: {rows: [兒童主題, 兒童經節, 兒童領唱, 兒童司琴], text: Happy Hour, merge: true}
+  - id: 兒童3
+    text: 信息由程西拉牧師和蔣以利輪替（表上目前沒有信息這一列，先不排）
+    type: note
