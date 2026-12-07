@@ -246,7 +246,11 @@ export function fromDict(raw: Record<string, any>): Config {
   }
 
   (raw.rules ?? []).forEach((r0: Record<string, unknown>, i: number) => {
+    // 網站上「待處理」（剛提出、還沒翻成寫法）和「停用」的規則不參與排班和檢查
+    if (r0.status !== undefined && r0.status !== 'active') return;
     const rule = { ...r0 } as Rule;
+    delete rule.status;
+    delete rule.proposed_by;
     if (rule.id === undefined) rule.id = String(i + 1);
     rule.id = String(rule.id);
     if (!RULE_TYPES.has(rule.type)) {

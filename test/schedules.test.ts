@@ -180,4 +180,188 @@ describe('service schedules integration', () => {
     const changes = (await changesRes.json()) as Array<{ summary: string }>;
     expect(changes.some((c) => c.summary === '安排 1/3 司會')).toBe(true);
   });
+
+  it('edits settings section by section with forms, and keeps YAML in step', async () => {
+    const admin = await createAdmin('pastor');
+    const adminCookie = await signInAs(admin.id);
+    const schedUser = await createUser('得瑋');
+    const schedCookie = await signInAs(schedUser.id);
+    await apiReq('POST', '/api/schedules/years', { year: 2027, yaml: SAMPLE_YAML }, adminCookie);
+    await apiReq(
+      'POST',
+      '/api/schedules/members',
+      { email: schedUser.email, role: 'scheduler' },
+      adminCookie,
+    );
+
+    type YearJson = {
+      yaml: string;
+      version: number;
+      config: {
+        roles: Array<{ name: string; pool: string[] }>;
+        unavailable: Array<{ person: string; when: string; note: string }>;
+        events: Array<{ date: string; name: string }>;
+        rules: Array<{ id: string; text: string; status: string; type: string }>;
+      };
+    };
+    const load = async (cookie = adminCookie) =>
+      (await (
+        await apiReq('GET', '/api/schedules/years/2027', undefined, cookie)
+      ).json()) as YearJson;
+
+    // The YAML was split into tables when the year was created
+    let y = await load();
+    expect(y.version).toBe(1);
+    expect(y.config.roles.map((r) => r.name)).toEqual(['司會', '司琴']);
+    expect(y.config.roles[0]!.pool).toEqual(['王小明', '李小華']);
+
+    // Scheduler may add 不能服事 and 行事曆; YAML is regenerated from the tables
+    const unav = await apiReq(
+      'PUT',
+      '/api/schedules/years/2027/config/unavailable',
+      { items: [{ person: '王小明', when: 'Q2', note: '出國' }], version: y.version },
+      schedCookie,
+    );
+    expect(unav.status).toBe(200);
+    y = await load(schedCookie);
+    expect(y.version).toBe(2);
+    expect(y.config.unavailable).toEqual([{ person: '王小明', when: 'Q2', note: '出國' }]);
+    expect(y.yaml).toContain('王小明: [Q2]');
+
+    const events = await apiReq(
+      'PUT',
+      '/api/schedules/years/2027/config/events',
+      { items: [{ date: '3/28', name: '復活節/聖餐' }], version: y.version },
+      schedCookie,
+    );
+    expect(events.status).toBe(200);
+    y = await load();
+    expect(y.config.events).toEqual([{ date: '2027-03-28', name: '復活節/聖餐' }]);
+
+    // Stale version is rejected and nothing changes
+    const stale = await apiReq(
+      'PUT',
+      '/api/schedules/years/2027/config/events',
+      { items: [], version: 1 },
+      schedCookie,
+    );
+    expect(stale.status).toBe(409);
+    expect((await load()).config.events).toHaveLength(1);
+
+    // Bad input gets a Chinese error, not a 500
+    const badWhen = await apiReq(
+      'PUT',
+      '/api/schedules/years/2027/config/unavailable',
+      { items: [{ person: '王小明', when: '下個月' }], version: y.version },
+      schedCookie,
+    );
+    expect(badWhen.status).toBe(400);
+    expect(((await badWhen.json()) as { error: string }).error).toContain('不能服事有問題');
+
+    // Scheduler cannot change roles or rules; admin can
+    const roles = y.config.roles.map((r) =>
+      r.name === '司琴' ? { ...r, pool: [...r.pool, '張以琳'] } : r,
+    );
+    expect(
+      (
+        await apiReq(
+          'PUT',
+          '/api/schedules/years/2027/config/roles',
+          { items: roles, version: y.version },
+          schedCookie,
+        )
+      ).status,
+    ).toBe(403);
+    const rolesRes = await apiReq(
+      'PUT',
+      '/api/schedules/years/2027/config/roles',
+      { items: roles, version: y.version },
+      adminCookie,
+    );
+    expect(rolesRes.status).toBe(200);
+    y = await load();
+    expect(y.config.roles[1]!.pool).toContain('張以琳');
+    expect(y.yaml).toContain('張以琳');
+
+    // Anyone invited can propose a rule in plain Chinese; it stays pending and out of scheduling
+    const propose = await apiReq(
+      'POST',
+      '/api/schedules/years/2027/rules',
+      { text: '王小明每月第一週不排司會' },
+      schedCookie,
+    );
+    expect(propose.status).toBe(201);
+    y = await load();
+    expect(y.config.rules).toEqual([
+      expect.objectContaining({
+        id: '提1',
+        status: 'pending',
+        type: 'note',
+        text: '王小明每月第一週不排司會',
+      }),
+    ]);
+    expect(y.yaml).toContain('status: pending');
+
+    // Admin writes it as a rule and turns it on
+    const rules = [
+      {
+        ...y.config.rules[0]!,
+        type: 'when',
+        status: 'active',
+        params: { if: { week_of_month: 1 }, forbid: [{ role: '司會', person: '王小明' }] },
+      },
+    ];
+    const ruleRes = await apiReq(
+      'PUT',
+      '/api/schedules/years/2027/config/rules',
+      { items: rules, version: y.version },
+      adminCookie,
+    );
+    expect(ruleRes.status).toBe(200);
+    y = await load();
+    expect(y.config.rules[0]).toMatchObject({ status: 'active', type: 'when' });
+    expect(y.yaml).not.toContain('status:');
+
+    // A broken rule is refused with the solver's own message
+    const broken = await apiReq(
+      'PUT',
+      '/api/schedules/years/2027/config/rules',
+      { items: [{ ...rules[0], params: {} }], version: y.version },
+      adminCookie,
+    );
+    expect(broken.status).toBe(400);
+
+    // Full YAML import (advanced) replaces the tables
+    const imported = await apiReq(
+      'PUT',
+      '/api/schedules/years/2027/config',
+      { yaml: SAMPLE_YAML, version: y.version },
+      adminCookie,
+    );
+    expect(imported.status).toBe(200);
+    y = await load();
+    expect(y.config.rules).toEqual([]);
+    expect(y.config.unavailable).toEqual([]);
+
+    const log = (await (
+      await apiReq('GET', '/api/schedules/years/2027/changes', undefined, adminCookie)
+    ).json()) as Array<{ summary: string }>;
+    expect(log.map((c) => c.summary)).toEqual(
+      expect.arrayContaining([
+        '修改不能服事',
+        '修改崗位',
+        '提出規則 提1：王小明每月第一週不排司會',
+      ]),
+    );
+  });
+
+  it('splits a year saved before the tables existed on first read', async () => {
+    const admin = await createAdmin('pastor');
+    const adminCookie = await signInAs(admin.id);
+    await db().insert(schema.scheduleYears).values({ year: 2026, configYaml: SAMPLE_YAML });
+    const res = await apiReq('GET', '/api/schedules/years/2026', undefined, adminCookie);
+    const y = (await res.json()) as { version: number; config: { roles: unknown[] } };
+    expect(y.version).toBe(1);
+    expect(y.config.roles).toHaveLength(2);
+  });
 });

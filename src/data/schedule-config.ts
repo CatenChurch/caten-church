@@ -1,0 +1,281 @@
+// 讀寫一年的排班設定（表單格式 ↔ schedule_* 資料表）。
+// 規則：資料表是設定的正本；每次存檔同時重新產生 schedule_years.config_yaml，給排班、檢查和公開頁讀。
+import { asc, eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/d1';
+import {
+  scheduleEvents,
+  scheduleExtraServices,
+  scheduleFixed,
+  scheduleGroupMembers,
+  scheduleGroups,
+  scheduleRolePeople,
+  scheduleRoles,
+  scheduleRules,
+  scheduleUnavailable,
+  scheduleYears,
+} from '../db/schema';
+import { type FormConfig, type RuleStatus, fromYaml, sortForm } from '../schedule/normalize';
+
+const TABLES = [
+  'schedule_groups',
+  'schedule_group_members',
+  'schedule_roles',
+  'schedule_role_people',
+  'schedule_events',
+  'schedule_fixed',
+  'schedule_unavailable',
+  'schedule_extra_services',
+  'schedule_rules',
+] as const;
+
+const parseList = (s: string) => JSON.parse(s) as string[];
+const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter((x) => x))];
+
+/** 從資料表組回一年的表單格式。 */
+export async function readForm(d1: D1Database, year: number): Promise<FormConfig> {
+  const db = drizzle(d1);
+  const [groups, members, roles, people, events, fixed, unavailable, extras, rules] =
+    await Promise.all([
+      db
+        .select()
+        .from(scheduleGroups)
+        .where(eq(scheduleGroups.year, year))
+        .orderBy(asc(scheduleGroups.sort)),
+      db
+        .select()
+        .from(scheduleGroupMembers)
+        .where(eq(scheduleGroupMembers.year, year))
+        .orderBy(asc(scheduleGroupMembers.sort)),
+      db
+        .select()
+        .from(scheduleRoles)
+        .where(eq(scheduleRoles.year, year))
+        .orderBy(asc(scheduleRoles.sort)),
+      db
+        .select()
+        .from(scheduleRolePeople)
+        .where(eq(scheduleRolePeople.year, year))
+        .orderBy(asc(scheduleRolePeople.sort)),
+      db.select().from(scheduleEvents).where(eq(scheduleEvents.year, year)),
+      db.select().from(scheduleFixed).where(eq(scheduleFixed.year, year)),
+      db
+        .select()
+        .from(scheduleUnavailable)
+        .where(eq(scheduleUnavailable.year, year))
+        .orderBy(asc(scheduleUnavailable.id)),
+      db.select().from(scheduleExtraServices).where(eq(scheduleExtraServices.year, year)),
+      db
+        .select()
+        .from(scheduleRules)
+        .where(eq(scheduleRules.year, year))
+        .orderBy(asc(scheduleRules.sort)),
+    ]);
+
+  const peopleOf = (role: string, kind: string) =>
+    people.filter((p) => p.role === role && p.kind === kind).map((p) => p.member);
+
+  return sortForm({
+    year,
+    groups: groups.map((g) => ({
+      name: g.name,
+      members: members.filter((m) => m.groupName === g.name).map((m) => m.person),
+    })),
+    roles: roles.map((r) => ({
+      name: r.name,
+      count: r.count,
+      input: r.input,
+      weekly: r.weekly,
+      pool: peopleOf(r.name, 'pool'),
+      manual: peopleOf(r.name, 'manual'),
+    })),
+    events: events.map((e) => ({ date: e.date, name: e.name })),
+    fixed: fixed.map((c) => ({ date: c.date, role: c.role, names: parseList(c.names) })),
+    unavailable: unavailable.map((u) => ({ person: u.person, when: u.when, note: u.note })),
+    extraServices: extras.map((x) => ({
+      date: x.date,
+      name: x.name,
+      tags: parseList(x.tags),
+      roles: parseList(x.roles),
+      needInput: parseList(x.needInput),
+    })),
+    rules: rules.map((r) => ({
+      id: r.id,
+      text: r.text,
+      type: r.type,
+      hard: r.hard,
+      weight: r.weight,
+      status: r.status as RuleStatus,
+      params: JSON.parse(r.params) as Record<string, unknown>,
+      proposedBy: r.proposedBy,
+    })),
+  });
+}
+
+/**
+ * 換掉一年的全部設定列：每張表一句 DELETE、一句 INSERT（資料用 JSON 傳進去，用 json_each 展開），
+ * 不管設定多大都是固定的句數，不會碰到 D1 每次請求的查詢數上限。
+ * 每一句都加上 `guard`：只有 schedule_years 已經是這次存檔的版本時才會生效，
+ * 所以和前面那句「版本相符才更新」放在同一個 batch 裡，就不會蓋掉別人同時存的設定。
+ */
+function replaceRows(d1: D1Database, f: FormConfig, guard: { sql: string; args: unknown[] }) {
+  const y = f.year;
+  const stmts: D1PreparedStatement[] = TABLES.map((t) =>
+    d1.prepare(`DELETE FROM ${t} WHERE year = ? AND ${guard.sql}`).bind(y, ...guard.args),
+  );
+  const insert = (table: string, cols: string[], rows: unknown[][]) => {
+    if (!rows.length) return;
+    const pick = cols.map((_, i) => `json_extract(j.value, '$[${i}]')`).join(', ');
+    stmts.push(
+      d1
+        .prepare(
+          `INSERT INTO ${table} (year, ${cols.join(', ')}) SELECT ?, ${pick} FROM json_each(?) AS j WHERE ${guard.sql}`,
+        )
+        .bind(y, JSON.stringify(rows), ...guard.args),
+    );
+  };
+
+  const name = (s: string) => s.trim();
+  insert(
+    'schedule_groups',
+    ['name', 'sort'],
+    f.groups.map((g, i) => [name(g.name), i]),
+  );
+  insert(
+    'schedule_group_members',
+    ['group_name', 'person', 'sort'],
+    f.groups.flatMap((g) => uniq(g.members).map((p, j) => [name(g.name), p, j])),
+  );
+  insert(
+    'schedule_roles',
+    ['name', 'sort', 'count', 'input', 'weekly'],
+    f.roles.map((r, i) => [name(r.name), i, r.count, r.input ? 1 : 0, r.weekly ? 1 : 0]),
+  );
+  insert(
+    'schedule_role_people',
+    ['role', 'kind', 'member', 'sort'],
+    f.roles.flatMap((r) =>
+      (['pool', 'manual'] as const).flatMap((kind) =>
+        uniq(r[kind]).map((m, j) => [name(r.name), kind, m, j]),
+      ),
+    ),
+  );
+  insert(
+    'schedule_events',
+    ['date', 'name'],
+    f.events.map((e) => [e.date, name(e.name)]),
+  );
+  insert(
+    'schedule_fixed',
+    ['date', 'role', 'names'],
+    f.fixed
+      .filter((c) => uniq(c.names).length)
+      .map((c) => [c.date, c.role, JSON.stringify(uniq(c.names))]),
+  );
+  insert(
+    'schedule_unavailable',
+    ['person', '"when"', 'note'],
+    f.unavailable.map((u) => [name(u.person), name(u.when), name(u.note)]),
+  );
+  insert(
+    'schedule_extra_services',
+    ['date', 'name', 'tags', 'roles', 'need_input'],
+    f.extraServices.map((x) => [
+      x.date,
+      x.name,
+      JSON.stringify(x.tags),
+      JSON.stringify(x.roles),
+      JSON.stringify(x.needInput),
+    ]),
+  );
+  insert(
+    'schedule_rules',
+    ['id', 'sort', 'text', 'type', 'hard', 'weight', 'status', 'params', 'proposed_by'],
+    f.rules.map((r, i) => [
+      name(r.id),
+      i,
+      r.text,
+      r.type,
+      r.hard === null ? null : r.hard ? 1 : 0,
+      r.weight,
+      r.status,
+      JSON.stringify(r.params),
+      r.proposedBy,
+    ]),
+  );
+  return stmts;
+}
+
+/**
+ * 存一年的設定：版本相符才寫入（`expectVersion`），寫入 YAML 和全部資料表，版本加一。
+ * 回傳 false 代表版本不符（有人同時改過），什麼都沒寫。
+ */
+export async function saveForm(
+  d1: D1Database,
+  f: FormConfig,
+  yaml: string,
+  who: string,
+  expectVersion: number,
+  extra: D1PreparedStatement[] = [],
+): Promise<boolean> {
+  const nowIso = new Date().toISOString();
+  const guard = {
+    sql: 'EXISTS (SELECT 1 FROM schedule_years WHERE year = ? AND version = ? AND updated_at = ?)',
+    args: [f.year, expectVersion + 1, nowIso],
+  };
+  const results = await d1.batch([
+    d1
+      .prepare(
+        'UPDATE schedule_years SET config_yaml = ?, version = version + 1, updated_at = ?, updated_by = ?, normalized_at = ? WHERE year = ? AND version = ?',
+      )
+      .bind(yaml, nowIso, who, nowIso, f.year, expectVersion),
+    ...replaceRows(d1, f, guard),
+    ...extra,
+  ]);
+  return Boolean(results[0]?.meta.changes);
+}
+
+/**
+ * 建立資料表之前就有的年度：第一次讀的時候把 YAML 拆進資料表（不改版本、不改 YAML）。
+ * YAML 讀不懂就先不拆，讓管理員在「進階」修好。
+ */
+export async function ensureNormalized(
+  d1: D1Database,
+  year: { year: number; configYaml: string; version: number; normalizedAt: string | null },
+) {
+  if (year.normalizedAt) return;
+  let f: FormConfig;
+  try {
+    f = fromYaml(year.configYaml);
+  } catch {
+    return;
+  }
+  const nowIso = new Date().toISOString();
+  const guard = {
+    sql: 'EXISTS (SELECT 1 FROM schedule_years WHERE year = ? AND version = ? AND normalized_at = ?)',
+    args: [year.year, year.version, nowIso],
+  };
+  await d1.batch([
+    d1
+      .prepare(
+        'UPDATE schedule_years SET normalized_at = ? WHERE year = ? AND version = ? AND normalized_at IS NULL',
+      )
+      .bind(nowIso, year.year, year.version),
+    ...replaceRows(d1, { ...f, year: year.year }, guard),
+  ]);
+}
+
+export async function getYearRow(d1: D1Database, year: number) {
+  const [y] = await drizzle(d1)
+    .select({
+      year: scheduleYears.year,
+      configYaml: scheduleYears.configYaml,
+      version: scheduleYears.version,
+      updatedAt: scheduleYears.updatedAt,
+      updatedBy: scheduleYears.updatedBy,
+      normalizedAt: scheduleYears.normalizedAt,
+    })
+    .from(scheduleYears)
+    .where(eq(scheduleYears.year, year))
+    .limit(1);
+  return y ?? null;
+}
