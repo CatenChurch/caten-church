@@ -13,7 +13,8 @@ export interface Crumb {
   href: string;
 }
 
-export type NavKey = 'weeklies' | 'schedules' | 'about' | 'contact' | 'tithing' | 'account';
+export type NavKey =
+  'weeklies' | 'schedules' | 'albums' | 'about' | 'contact' | 'tithing' | 'account';
 
 export interface PageProps {
   settings: Settings;
@@ -36,6 +37,7 @@ export interface PageProps {
 const NAV: { key: NavKey; label: string; href: string }[] = [
   { key: 'weeklies', label: '週報', href: '/weeklies' },
   { key: 'schedules', label: '服事表', href: '/schedules' },
+  { key: 'albums', label: '相簿', href: '/albums' },
   { key: 'about', label: '關於我們', href: '/about' },
   { key: 'contact', label: '聚會與交通', href: '/contact' },
   { key: 'tithing', label: '奉獻', href: '/tithing' },

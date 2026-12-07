@@ -13,6 +13,7 @@ beforeEach(async () => {
       'DELETE FROM settings',
       'DELETE FROM sessions',
       'DELETE FROM weeklies',
+      'DELETE FROM albums',
       'DELETE FROM profiles',
       'DELETE FROM oauth_accounts',
       'DELETE FROM users',

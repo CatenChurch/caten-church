@@ -760,6 +760,68 @@ a {
   margin-bottom: 0.5rem;
 }
 
+/* Album grid (links out to Google Photos) */
+.album-grid {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 1rem;
+}
+.album-card {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 8px;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.album-card:hover {
+  border-color: var(--clay);
+  box-shadow: var(--shadow);
+}
+.album-cover {
+  aspect-ratio: 4 / 3;
+  border-radius: 11px;
+  overflow: hidden;
+  background: var(--surface-2);
+  display: grid;
+  place-items: center;
+}
+.album-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.album-cover i {
+  font-size: 2.2rem;
+  color: var(--gold);
+}
+.album-body {
+  padding: 0.6rem 0.45rem 0.3rem;
+}
+.album-body .title {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+  display: block;
+}
+/* The whole card is the link */
+.album-body .title::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.album-body .meta {
+  font-size: 0.88rem;
+  color: var(--ink-soft);
+}
+
 /* PDF viewer */
 .pdf-frame {
   width: 100%;
