@@ -85,7 +85,7 @@ function AlbumFormView(props: {
           value={values.url}
           placeholder="https://photos.app.goo.gl/..."
         />
-        <div class="form-text">請貼「篩選過、可公開」的相簿連結。儲存時會自動抓相簿封面。</div>
+        <div class="form-text">請貼「篩選過、可公開」的相簿連結。每次儲存都會重新抓相簿封面。</div>
         {feedback('url')}
       </div>
       <button type="submit" class="btn btn-purple">
@@ -290,16 +290,19 @@ export function registerAlbumRoutes(admin: Hono<AppEnv>, adminPage: AdminPage) {
         ),
       });
     }
-    // A new link (or a cover that failed before) is worth another look
-    const coverUrl =
-      values.url !== album.url || !album.coverUrl
-        ? await fetchAlbumCover(values.url)
-        : album.coverUrl;
+    // Every save looks again, so an expired cover URL is replaced. If Google does not answer this
+    // time, the old cover stays as long as the link is the same.
+    const sameLink = values.url === album.url;
+    const coverUrl = (await fetchAlbumCover(values.url)) ?? (sameLink ? album.coverUrl : null);
     await drizzle(c.env.DB)
       .update(albums)
       .set({ ...values, coverUrl, updatedAt: new Date().toISOString() })
       .where(eq(albums.id, album.id));
-    setFlash(c, 'notice', '更新相簿成功');
+    setFlash(
+      c,
+      'notice',
+      coverUrl ? '更新相簿成功' : '更新相簿成功，但沒抓到封面（相簿可能還沒開連結分享）',
+    );
     return c.redirect('/admin/albums');
   });
 

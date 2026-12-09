@@ -10,14 +10,14 @@ export default defineConfig(async () => {
         wrangler: { configPath: './wrangler.jsonc' },
         miniflare: {
           // Shared Google Photos albums (test/albums.test.ts) get a canned share page instead of
-          // the network; everything else goes out as usual
+          // the network; anything else is refused, so a test never reaches the internet
           outboundService: (request: Request) =>
             new URL(request.url).hostname === 'photos.app.goo.gl'
               ? new Response(
                   '<meta property="og:image" content="https://lh3.googleusercontent.com/pw/test-cover">',
                   { headers: { 'Content-Type': 'text/html' } },
                 )
-              : fetch(request),
+              : new Response('blocked', { status: 404 }),
           bindings: {
             TEST_MIGRATIONS: migrations,
             // Google is configured, LINE and Facebook are not

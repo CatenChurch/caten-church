@@ -145,11 +145,27 @@ describe('album admin', () => {
       { title: '新名稱', eventDate: '2026-12-06', url: LINK },
       cookie,
     );
-    // Same link and a cover already on file: the cover is kept, not fetched again
-    expect((await albumRow(album.id))!.coverUrl).toBe(COVER);
-    expect(await albumRow(album.id)).toMatchObject({ title: '新名稱', eventDate: '2026-12-06' });
+    // Every save fetches the cover again, so an expired cover URL is replaced
+    expect(await albumRow(album.id)).toMatchObject({
+      title: '新名稱',
+      eventDate: '2026-12-06',
+      coverUrl: 'https://lh3.googleusercontent.com/pw/test-cover',
+    });
 
     await post(`/admin/albums/${album.id}/delete`, {}, cookie);
     expect(await albumRow(album.id)).toBeUndefined();
+  });
+
+  it('keeps the old cover when the share page cannot be read again', async () => {
+    // The test outbound service refuses photos.google.com, so the fetch fails
+    const url = 'https://photos.google.com/share/AF1QipExample';
+    const album = await createAlbum({ url, coverUrl: COVER });
+    const cookie = await signedIn(true);
+    await post(
+      `/admin/albums/${album.id}`,
+      { title: '福音茶會', eventDate: '2026-12-05', url },
+      cookie,
+    );
+    expect((await albumRow(album.id))!.coverUrl).toBe(COVER);
   });
 });
