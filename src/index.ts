@@ -5,6 +5,7 @@ import { auth } from './auth/routes';
 import { loadCurrentUser } from './auth/sessions';
 import { account } from './routes/account';
 import { admin } from './routes/admin';
+import { albums } from './routes/albums';
 import { sendBirthdayList } from './jobs';
 import { emailSender } from './mail';
 import { pages } from './routes/pages';
@@ -42,6 +43,7 @@ app.route('/', auth);
 app.route('/account', account);
 app.route('/admin', admin);
 app.route('/weeklies', weeklies);
+app.route('/albums', albums);
 app.route('/schedules', schedules);
 app.route('/api/schedules', schedulesApi);
 

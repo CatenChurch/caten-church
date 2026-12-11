@@ -84,6 +84,29 @@ export const weeklies = sqliteTable(
   (t) => [index('weeklies_published_at').on(t.publishedAt)],
 );
 
+/**
+ * Photo albums kept in Google Photos; the site only lists them and links out.
+ * An album stays open for members to add photos for a month after the event, then an admin
+ * turns off "Collaborate" in Google Photos and records it here (`lockedAt`).
+ */
+export const albums = sqliteTable(
+  'albums',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    title: text('title').notNull(),
+    /** `YYYY-MM-DD` (Taipei) */
+    eventDate: text('event_date').notNull(),
+    /** Google Photos share link (`https://photos.app.goo.gl/...` or `https://photos.google.com/share/...`). */
+    url: text('url').notNull(),
+    /** The album's preview image, read from the share page; null when it could not be read. */
+    coverUrl: text('cover_url'),
+    /** When an admin turned off Collaborate; null while members can still add photos. */
+    lockedAt: text('locked_at'),
+    ...timestamps,
+  },
+  (t) => [index('albums_event_date').on(t.eventDate)],
+);
+
 /** Site settings an admin can change; missing keys fall back to the defaults in src/settings.ts. */
 export const settings = sqliteTable('settings', {
   key: text('key').primaryKey(),
