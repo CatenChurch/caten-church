@@ -598,3 +598,99 @@ progress {
     width: 100%;
   }
 }
+
+/* --- 設定：分區表單 --- */
+.cfg-section > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.cfg-section > summary::-webkit-details-marker {
+  display: none;
+}
+.cfg-section > summary::before {
+  content: '▸';
+  color: var(--accent-text);
+  transition: transform 0.15s;
+}
+.cfg-section[open] > summary::before {
+  transform: rotate(90deg);
+}
+.cfg-title {
+  font-size: 17px;
+  font-weight: 600;
+}
+.cfg-section[open] > summary {
+  margin-bottom: 8px;
+}
+.cfg-rows {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+}
+.cfg-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.cfg-field {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.cfg-field.wide {
+  flex: 3 1 260px;
+}
+.cfg-field.cfg-check {
+  flex: 0 0 auto;
+  justify-items: center;
+}
+.cfg-field.cfg-check input {
+  width: 20px;
+  min-height: 20px;
+  height: 20px;
+}
+.cfg-field input,
+.cfg-field select,
+.cfg-field textarea {
+  width: 100%;
+}
+.cfg-field textarea:not(.code),
+.panel > textarea:not(.code) {
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.cfg-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+.cfg-del {
+  flex: 0 0 auto;
+  color: var(--bad);
+}
+.cfg-msg:empty {
+  display: none;
+}
+@media (max-width: 640px) {
+  .cfg-row {
+    padding: 10px;
+  }
+  .cfg-field,
+  .cfg-field.wide {
+    flex-basis: 100%;
+  }
+  .cfg-field.cfg-check {
+    flex-basis: auto;
+    justify-items: start;
+  }
+}

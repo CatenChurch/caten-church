@@ -9,6 +9,10 @@ beforeEach(async () => {
   if (stored.objects.length > 0) await env.FILES.delete(stored.objects.map((object) => object.key));
   await env.DB.batch(
     [
+      // schedule_years cascades to cells and the schedule_* config tables
+      'DELETE FROM schedule_changes',
+      'DELETE FROM schedule_members',
+      'DELETE FROM schedule_years',
       'DELETE FROM setting_changes',
       'DELETE FROM settings',
       'DELETE FROM sessions',
