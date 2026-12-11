@@ -64,6 +64,9 @@ describe('album rules', () => {
         page('<meta property="og:image" content="https://evil.example/x.jpg">') as typeof fetch,
       ),
     ).toBeNull();
+    // The real share page has about 1.1 million characters before its og:image
+    const longPage = `<html><head><script>${'x'.repeat(1_200_000)}</script><meta property="og:image" content="${COVER}"></head></html>`;
+    expect(await fetchAlbumCover(LINK, page(longPage) as typeof fetch)).toBe(COVER);
     const failing = (async () => {
       throw new Error('offline');
     }) as typeof fetch;
