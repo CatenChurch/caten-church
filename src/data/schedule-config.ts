@@ -14,7 +14,13 @@ import {
   scheduleUnavailable,
   scheduleYears,
 } from '../db/schema';
-import { type FormConfig, type RuleStatus, fromYaml, sortForm } from '../schedule/normalize';
+import {
+  type FormConfig,
+  type RuleStatus,
+  checkDuplicates,
+  fromYaml,
+  sortForm,
+} from '../schedule/normalize';
 
 const TABLES = [
   'schedule_groups',
@@ -206,7 +212,9 @@ function replaceRows(d1: D1Database, f: FormConfig, guard: { sql: string; args: 
 }
 
 /**
- * 存一年的設定：版本相符才寫入（`expectVersion`），寫入 YAML 和全部資料表，版本加一。
+ * 存一年的設定：版本相符才寫入（`expectVersion`），寫入 YAML 和全部資料表，版本加一，
+ * 並在修改紀錄（schedule_changes）記一筆 `summary`。
+ * 修改紀錄也加上同一個 `guard`，版本不符時跟資料表一樣不會寫進去。
  * 回傳 false 代表版本不符（有人同時改過），什麼都沒寫。
  */
 export async function saveForm(
@@ -215,7 +223,7 @@ export async function saveForm(
   yaml: string,
   who: string,
   expectVersion: number,
-  extra: D1PreparedStatement[] = [],
+  summary: string,
 ): Promise<boolean> {
   const nowIso = new Date().toISOString();
   const guard = {
@@ -229,7 +237,11 @@ export async function saveForm(
       )
       .bind(yaml, nowIso, who, nowIso, f.year, expectVersion),
     ...replaceRows(d1, f, guard),
-    ...extra,
+    d1
+      .prepare(
+        `INSERT INTO schedule_changes (year, who, action, summary) SELECT ?, ?, 'config', ? WHERE ${guard.sql}`,
+      )
+      .bind(f.year, who, summary.slice(0, 200), ...guard.args),
   ]);
   return Boolean(results[0]?.meta.changes);
 }
@@ -254,14 +266,21 @@ export async function ensureNormalized(
     sql: 'EXISTS (SELECT 1 FROM schedule_years WHERE year = ? AND version = ? AND normalized_at = ?)',
     args: [year.year, year.version, nowIso],
   };
-  await d1.batch([
-    d1
-      .prepare(
-        'UPDATE schedule_years SET normalized_at = ? WHERE year = ? AND version = ? AND normalized_at IS NULL',
-      )
-      .bind(nowIso, year.year, year.version),
-    ...replaceRows(d1, { ...f, year: year.year }, guard),
-  ]);
+  try {
+    checkDuplicates(f);
+    await d1.batch([
+      d1
+        .prepare(
+          'UPDATE schedule_years SET normalized_at = ? WHERE year = ? AND version = ? AND normalized_at IS NULL',
+        )
+        .bind(nowIso, year.year, year.version),
+      ...replaceRows(d1, { ...f, year: year.year }, guard),
+    ]);
+  } catch (e) {
+    // 舊 YAML 裡有重複（撞到主鍵）等寫不進資料表的情況：batch 會整批取消，normalized_at 維持空的，
+    // 這一年就跟「YAML 讀不懂」一樣，由管理員到「進階」修好重新匯入，工作台本身不會因此打不開。
+    console.warn(`schedule ${year.year}: 無法把 YAML 拆進資料表：${(e as Error).message}`);
+  }
 }
 
 export async function getYearRow(d1: D1Database, year: number) {

@@ -364,4 +364,103 @@ describe('service schedules integration', () => {
     expect(y.version).toBe(1);
     expect(y.config.roles).toHaveLength(2);
   });
+
+  it('writes no change log when a save is rejected as stale', async () => {
+    const admin = await createAdmin('pastor');
+    const adminCookie = await signInAs(admin.id);
+    await apiReq('POST', '/api/schedules/years', { year: 2027, yaml: SAMPLE_YAML }, adminCookie);
+    const changes = async () =>
+      (
+        (await (
+          await apiReq('GET', '/api/schedules/years/2027/changes', undefined, adminCookie)
+        ).json()) as unknown[]
+      ).length;
+
+    const ok = await apiReq(
+      'PUT',
+      '/api/schedules/years/2027/config/events',
+      { items: [{ date: '3/28', name: '復活節' }], version: 1 },
+      adminCookie,
+    );
+    expect(ok.status).toBe(200);
+    const before = await changes();
+
+    const stale = await apiReq(
+      'PUT',
+      '/api/schedules/years/2027/config/events',
+      { items: [], version: 1, summary: '不該留下紀錄' },
+      adminCookie,
+    );
+    expect(stale.status).toBe(409);
+    expect(await changes()).toBe(before);
+  });
+
+  it('keeps the workbench open when an old year cannot be split into tables', async () => {
+    const admin = await createAdmin('pastor');
+    const adminCookie = await signInAs(admin.id);
+    const dupYaml = `year: 2026
+roles:
+  - name: 司會
+    pool: [王小明]
+  - name: 司會
+    pool: [李小華]
+rules: []
+`;
+    await db().insert(schema.scheduleYears).values({ year: 2026, configYaml: dupYaml });
+    for (let i = 0; i < 2; i++) {
+      const res = await apiReq('GET', '/api/schedules/years/2026', undefined, adminCookie);
+      expect(res.status).toBe(200);
+      const y = (await res.json()) as { yaml: string; config: unknown };
+      expect(y.config).toBeNull();
+      expect(y.yaml).toBe(dupYaml);
+    }
+  });
+
+  it('explains duplicates in Chinese instead of failing in the database', async () => {
+    const admin = await createAdmin('pastor');
+    const adminCookie = await signInAs(admin.id);
+    await apiReq('POST', '/api/schedules/years', { year: 2027, yaml: SAMPLE_YAML }, adminCookie);
+    const put = (section: string, items: unknown[]) =>
+      apiReq(
+        'PUT',
+        `/api/schedules/years/2027/config/${section}`,
+        { items, version: 1 },
+        adminCookie,
+      );
+    const expectDup = async (res: Response) => {
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toContain('重複');
+    };
+
+    await expectDup(
+      await put('groups', [
+        { name: '敬拜團', members: ['王小明'] },
+        { name: ' 敬拜團 ', members: ['李小華'] },
+      ]),
+    );
+    await expectDup(
+      await put('events', [
+        { date: '3/28', name: '復活節' },
+        { date: '2027-03-28', name: '聖餐' },
+      ]),
+    );
+    await expectDup(
+      await put('extraServices', [
+        { date: '12/24', name: '平安夜', roles: ['司會'] },
+        { date: '12/24', name: '報佳音', roles: ['司琴'] },
+      ]),
+    );
+    await expectDup(
+      await put('fixed', [
+        { date: '1/3', role: '司會', names: ['王小明'] },
+        { date: '1/3', role: '司會', names: ['李小華'] },
+      ]),
+    );
+
+    // Nothing was written
+    const y = (await (
+      await apiReq('GET', '/api/schedules/years/2027', undefined, adminCookie)
+    ).json()) as { version: number };
+    expect(y.version).toBe(1);
+  });
 });

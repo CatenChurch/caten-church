@@ -11,6 +11,7 @@ import {
   type FormConfig,
   SCHEDULER_SECTIONS,
   SECTIONS,
+  checkDuplicates,
   type Section,
   coerceSection,
   fromYaml,
@@ -84,12 +85,6 @@ async function loadForm(c: AppContext, year: number) {
   return { row: y, form: y.normalizedAt ? await readForm(c.env.DB, year) : null };
 }
 
-function changeLog(c: AppContext, year: number, who: string, summary: string) {
-  return c.env.DB.prepare(
-    "INSERT INTO schedule_changes (year, who, action, summary) VALUES (?, ?, 'config', ?)",
-  ).bind(year, who, summary.slice(0, 200));
-}
-
 async function saveOrConflict(
   c: AppContext,
   form: FormConfig,
@@ -98,9 +93,7 @@ async function saveOrConflict(
   version: number,
   summary: string,
 ) {
-  const ok = await saveForm(c.env.DB, form, yaml, who, version, [
-    changeLog(c, form.year, who, summary),
-  ]);
+  const ok = await saveForm(c.env.DB, form, yaml, who, version, summary);
   if (!ok) throw new ApiError(409, '設定在你編輯的時候被別人改過了，請重新載入再改');
   return version + 1;
 }
@@ -162,6 +155,11 @@ schedulesApi.post('/years', async (c) => {
   const year = parseYear(String(b.year));
   if (typeof b.yaml !== 'string') throw new ApiError(400, '缺少設定檔內容');
   validateYaml(b.yaml, year);
+  try {
+    checkDuplicates(fromYaml(b.yaml));
+  } catch (e) {
+    throw new ApiError(400, `設定檔有問題：${(e as Error).message}`);
+  }
 
   const db = drizzle(c.env.DB);
   const [exists] = await db
@@ -228,6 +226,7 @@ schedulesApi.put('/years/:year/config', async (c) => {
   let form: FormConfig;
   try {
     form = { ...fromYaml(b.yaml), year };
+    checkDuplicates(form);
   } catch (e) {
     throw new ApiError(400, `設定檔有問題：${(e as Error).message}`);
   }
@@ -305,9 +304,14 @@ schedulesApi.post('/years/:year/rules', async (c) => {
         },
       ],
     };
-    const ok = await saveForm(c.env.DB, next, validateForm(next), actor.email, row.version, [
-      changeLog(c, year, actor.email, `提出規則 ${id}：${text}`),
-    ]);
+    const ok = await saveForm(
+      c.env.DB,
+      next,
+      validateForm(next),
+      actor.email,
+      row.version,
+      `提出規則 ${id}：${text}`,
+    );
     if (ok) return c.json({ ok: true, id, version: row.version + 1 }, 201);
   }
   throw new ApiError(409, '設定一直被別人同時修改，請稍後再試');

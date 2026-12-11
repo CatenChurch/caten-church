@@ -248,9 +248,59 @@ export function toYaml(f: FormConfig): string {
   return head + yamlDump(toRaw(sortForm(f)), { lineWidth: -1, noRefs: true, flowLevel: 2 });
 }
 
+/**
+ * 檢查會撞到資料表主鍵的重複（群組名稱、崗位名稱、行事曆日期、特別聚會日期、指定格子、規則編號），
+ * 用中文說是哪一筆重複，不要等到寫進資料庫才變成看不懂的錯誤。
+ * 名字和存進資料表時一樣先去掉前後空白再比。
+ */
+export function checkDuplicates(f: FormConfig) {
+  const seen = (what: string, keys: string[], show: (k: string) => string) => {
+    const s = new Set<string>();
+    for (const k of keys) {
+      if (s.has(k)) throw new Error(`${what}${show(k)}重複了，同一個只能有一筆`);
+      s.add(k);
+    }
+  };
+  const quote = (k: string) => `「${k}」`;
+  seen(
+    '群組',
+    f.groups.map((g) => g.name.trim()),
+    quote,
+  );
+  seen(
+    '崗位',
+    f.roles.map((r) => r.name.trim()),
+    quote,
+  );
+  seen(
+    '行事曆的日期',
+    f.events.map((e) => e.date),
+    (d) => ` ${label(d as DateStr)} `,
+  );
+  seen(
+    '特別聚會的日期',
+    f.extraServices.map((x) => x.date),
+    (d) => ` ${label(d as DateStr)} `,
+  );
+  seen(
+    '指定格子',
+    f.fixed.map((c) => `${c.date}\u0000${c.role}`),
+    (k) => {
+      const [d, role] = k.split('\u0000');
+      return ` ${label(d as DateStr)} 的「${role}」`;
+    },
+  );
+  seen(
+    '規則編號',
+    f.rules.map((r) => r.id.trim()),
+    quote,
+  );
+}
+
 /** 檢查表單格式能不能變成可以排班的設定檔；不行就丟出中文的錯誤訊息。 */
 export function validateForm(f: FormConfig): string {
   for (const g of f.groups) if (!g.name.trim()) throw new Error('有群組沒有名字');
+  checkDuplicates(f);
   const roleNames = new Set<string>();
   for (const r of f.roles) {
     if (!r.name.trim()) throw new Error('有崗位沒有名字');
