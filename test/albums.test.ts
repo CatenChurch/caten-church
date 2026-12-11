@@ -111,6 +111,16 @@ describe('album admin', () => {
     });
   });
 
+  it('rejects event dates that do not exist', async () => {
+    const cookie = await signedIn(true);
+    for (const eventDate of ['2026-02-31', '2026-13-01', '12/05/2026']) {
+      const response = await post('/admin/albums', { title: '茶會', eventDate, url: LINK }, cookie);
+      expect(response.status).toBe(422);
+      expect(await response.text()).toContain('請填寫活動日期');
+    }
+    expect(await db().select().from(albums)).toHaveLength(0);
+  });
+
   it('rejects links that are not Google Photos share links', async () => {
     const cookie = await signedIn(true);
     const response = await post(

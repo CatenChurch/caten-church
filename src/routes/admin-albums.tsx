@@ -102,7 +102,15 @@ async function readAlbumForm(c: AppContext) {
   const errors: AlbumErrors = {};
   if (!values.title) errors.title = '請填寫相簿名稱';
   else if (values.title.length > 100) errors.title = '名稱請在 100 字以內';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(values.eventDate) || Number.isNaN(Date.parse(values.eventDate))) {
+  // Round-trip through Date so impossible days such as 2026-02-31 are refused too
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(values.eventDate)
+    ? new Date(`${values.eventDate}T00:00:00Z`)
+    : null;
+  if (
+    !parsed ||
+    Number.isNaN(parsed.getTime()) ||
+    parsed.toISOString().slice(0, 10) !== values.eventDate
+  ) {
     errors.eventDate = '請填寫活動日期';
   }
   if (!isGooglePhotosShareUrl(values.url)) {
