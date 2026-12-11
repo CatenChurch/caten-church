@@ -57,6 +57,12 @@ export function isGooglePhotosShareUrl(value: string) {
 }
 
 const COVER_HOST = 'lh3.googleusercontent.com';
+/**
+ * Google's share page is about 1.4 MB and puts `og:image` near the 1.1-millionth character
+ * (measured 2026-12-11), so the whole page has to be read. The cap only guards against a runaway
+ * response.
+ */
+const MAX_PAGE_CHARS = 3_000_000;
 
 /**
  * Reads the preview image (`og:image`) of a shared album page. Google Photos has no API for
@@ -71,7 +77,7 @@ export async function fetchAlbumCover(url: string, fetcher: typeof fetch = fetch
       signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) return null;
-    const html = (await response.text()).slice(0, 300_000);
+    const html = (await response.text()).slice(0, MAX_PAGE_CHARS);
     const match =
       /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i.exec(html) ??
       /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i.exec(html);
