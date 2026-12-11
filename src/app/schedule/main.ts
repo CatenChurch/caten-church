@@ -1,6 +1,21 @@
 // 排服事表網站的畫面。沒有用框架：一個 state、每次改動整頁重畫。
+import { dump as yamlDump, load as yamlLoad } from 'js-yaml';
 import writeXlsxFile from 'write-excel-file/browser';
 import { type Service, cellKey, label, serviceQuarter, splitNames } from '../../schedule/config';
+import {
+  type EventRow,
+  type ExtraServiceRow,
+  type FixedRow,
+  type FormConfig,
+  type GroupRow,
+  type RoleRow,
+  type RuleRow,
+  RULE_STATUS_NAME,
+  SCHEDULER_SECTIONS,
+  type Section,
+  type UnavailableRow,
+  nextProposalId,
+} from '../../schedule/normalize';
 import type { Table } from '../../schedule/cells';
 import type { Report } from '../../schedule/check';
 import { type LinearModel, W_UNFILLED } from '../../schedule/model';
@@ -86,6 +101,8 @@ interface CellRow {
 interface YearData {
   year: number;
   yaml: string;
+  /** 表單格式的設定；舊資料讀不懂時是 null */
+  config: FormConfig | null;
   version: number;
   updatedAt: string;
   updatedBy: string;
@@ -890,11 +907,340 @@ function viewCheck() {
   ];
 }
 
-function viewConfig() {
+// ---------- 設定（表單） ----------
+// 每一區各自一份草稿：改欄位不重畫整頁，新增／刪除列只重畫這一區，按「儲存」才送出。
+type FieldKind = 'text' | 'list' | 'date' | 'number' | 'check' | 'select' | 'textarea' | 'yaml';
+interface Field<T> {
+  key: keyof T & string;
+  label: string;
+  kind: FieldKind;
+  placeholder?: string;
+  options?: () => Array<[string, string]>;
+  hint?: string;
+  wide?: boolean;
+}
+interface SectionSpec<T> {
+  section: Section;
+  title: string;
+  intro: string;
+  fields: Array<Field<T>>;
+  blank: () => T;
+  /** 新增的列放最上面（例如不能服事），還是最下面 */
+  addOnTop?: boolean;
+  open?: boolean;
+}
+
+const configDrafts = new Map<string, unknown[]>();
+const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+const listText = (v: unknown) => (Array.isArray(v) ? v.join('、') : '');
+const listOf = (s: string) => splitNames(s).filter((x, i, a) => a.indexOf(x) === i);
+const yamlText = (v: unknown) =>
+  v && typeof v === 'object' && Object.keys(v).length
+    ? yamlDump(v, { flowLevel: 2, lineWidth: -1 })
+    : '';
+
+function allPeople(): string[] {
+  const c = state.data!.config!;
+  const names = new Set<string>();
+  for (const g of c.groups) g.members.forEach((m) => names.add(m));
+  for (const r of c.roles)
+    [...r.pool, ...r.manual].forEach((m) => !m.startsWith('group:') && names.add(m));
+  return [...names];
+}
+
+function fieldInput<T>(row: T, f: Field<T>, editable: boolean, onBad: (msg: string) => void) {
+  const v = (row as Record<string, unknown>)[f.key];
+  const set = (x: unknown) => ((row as Record<string, unknown>)[f.key] = x);
+  const common = { 'aria-label': f.label, disabled: !editable || undefined };
+  switch (f.kind) {
+    case 'check':
+      return h('input', {
+        ...common,
+        type: 'checkbox',
+        checked: Boolean(v),
+        onchange: (e: Event) => set((e.target as HTMLInputElement).checked),
+      });
+    case 'number':
+      return h('input', {
+        ...common,
+        type: 'number',
+        inputmode: 'decimal',
+        value: v ?? '',
+        placeholder: f.placeholder,
+        oninput: (e: Event) => {
+          const s = (e.target as HTMLInputElement).value;
+          set(s === '' ? null : Number(s));
+        },
+      });
+    case 'date':
+      return h('input', {
+        ...common,
+        type: 'date',
+        value: v ?? '',
+        min: `${state.year}-01-01`,
+        max: `${state.year}-12-31`,
+        oninput: (e: Event) => set((e.target as HTMLInputElement).value),
+      });
+    case 'select':
+      return h(
+        'select',
+        {
+          ...common,
+          onchange: (e: Event) => set(parseSelect((e.target as HTMLSelectElement).value)),
+        },
+        (f.options?.() ?? []).map(([val, text]) =>
+          h('option', { value: val, selected: String(v ?? '') === val || undefined }, text),
+        ),
+      );
+    case 'list':
+      return h('input', {
+        ...common,
+        value: listText(v),
+        placeholder: f.placeholder ?? '用「、」或逗號分開',
+        list: f.key === 'names' || f.key === 'members' ? 'people-list' : undefined,
+        oninput: (e: Event) => set(listOf((e.target as HTMLInputElement).value)),
+      });
+    case 'textarea':
+      return h('textarea', {
+        ...common,
+        rows: 2,
+        value: v ?? '',
+        placeholder: f.placeholder,
+        oninput: (e: Event) => set((e.target as HTMLTextAreaElement).value),
+      });
+    case 'yaml':
+      return h('textarea', {
+        ...common,
+        rows: 4,
+        spellcheck: 'false',
+        class: 'code',
+        value: yamlText(v),
+        placeholder: f.placeholder,
+        oninput: (e: Event) => {
+          const s = (e.target as HTMLTextAreaElement).value;
+          try {
+            const parsed = s.trim() ? yamlLoad(s) : {};
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+              throw new Error('要寫成「欄位: 值」的格式');
+            set(parsed);
+            onBad('');
+          } catch (err) {
+            onBad(`${f.label}看不懂：${(err as Error).message.split('\n')[0]}`);
+          }
+        },
+      });
+    default:
+      return h('input', {
+        ...common,
+        value: v ?? '',
+        placeholder: f.placeholder,
+        list: f.key === 'person' ? 'people-list' : undefined,
+        oninput: (e: Event) => set((e.target as HTMLInputElement).value),
+      });
+  }
+}
+const parseSelect = (s: string): unknown =>
+  s === 'true' ? true : s === 'false' ? false : s === 'null' ? null : s;
+
+function sectionEditor<T>(spec: SectionSpec<T>) {
+  const c = state.data!.config!;
+  const editable =
+    state.me?.role === 'admin' || (SCHEDULER_SECTIONS as readonly string[]).includes(spec.section);
+  const key = `${state.year}:${spec.section}`;
+  if (!configDrafts.has(key)) configDrafts.set(key, clone(c[spec.section]) as unknown[]);
+  const draft = configDrafts.get(key) as T[];
+  const body = h('div', { class: 'cfg-rows' });
+  const msg = h('p', { class: 'muted cfg-msg' });
+  const bad = new Map<number, string>();
+
+  const paint = () => {
+    body.replaceChildren(
+      ...(draft.length
+        ? draft.map((row, i) =>
+            h(
+              'div',
+              { class: 'cfg-row' },
+              spec.fields.map((f) =>
+                h(
+                  'label',
+                  { class: `cfg-field cfg-${f.kind}${f.wide ? ' wide' : ''}` },
+                  h('span', { class: 'cfg-label' }, f.label),
+                  fieldInput(row, f, editable, (m) => {
+                    if (m) bad.set(i, m);
+                    else bad.delete(i);
+                    msg.className = m ? 'bad cfg-msg' : 'muted cfg-msg';
+                    msg.textContent = m;
+                  }),
+                  f.hint ? h('small', { class: 'muted' }, f.hint) : null,
+                ),
+              ),
+              editable
+                ? h(
+                    'button',
+                    {
+                      class: 'ghost cfg-del',
+                      type: 'button',
+                      'aria-label': '刪除這一列',
+                      onclick: () => {
+                        draft.splice(i, 1);
+                        bad.clear();
+                        msg.textContent = '';
+                        paint();
+                      },
+                    },
+                    '刪除',
+                  )
+                : null,
+            ),
+          )
+        : [h('p', { class: 'muted' }, '還沒有資料。')]),
+    );
+  };
+  paint();
+
+  const save = async (btn: HTMLButtonElement) => {
+    if (bad.size) {
+      msg.className = 'bad cfg-msg';
+      msg.textContent = [...bad.values()][0]!;
+      return;
+    }
+    btn.disabled = true;
+    msg.className = 'muted cfg-msg';
+    msg.textContent = '儲存中…';
+    try {
+      await api('PUT', `/years/${state.year}/config/${spec.section}`, {
+        items: draft,
+        version: state.data!.version,
+      });
+      configDrafts.clear();
+      await loadYear();
+      setFlash(`「${spec.title}」已存`);
+    } catch (e) {
+      btn.disabled = false;
+      if (e instanceof ApiError && e.status === 409) {
+        configDrafts.clear();
+        await failWrite(e);
+        return;
+      }
+      msg.className = 'bad cfg-msg';
+      msg.textContent = (e as Error).message;
+    }
+  };
+
+  const count = (c[spec.section] as unknown[]).length;
+  return h(
+    'details',
+    { class: 'panel cfg-section', open: spec.open || undefined },
+    h(
+      'summary',
+      {},
+      h('span', { class: 'cfg-title' }, spec.title),
+      h('span', { class: 'muted' }, ` ${count} 筆`),
+      editable ? null : h('span', { class: 'muted' }, '（只有管理員可以改）'),
+    ),
+    h('p', { class: 'muted' }, spec.intro),
+    editable
+      ? h(
+          'div',
+          { class: 'toolbar' },
+          h(
+            'button',
+            {
+              class: 'ghost',
+              type: 'button',
+              onclick: () => {
+                if (spec.addOnTop) draft.unshift(spec.blank());
+                else draft.push(spec.blank());
+                paint();
+              },
+            },
+            '＋ 新增一列',
+          ),
+        )
+      : null,
+    body,
+    msg,
+    editable
+      ? h(
+          'div',
+          { class: 'toolbar' },
+          h(
+            'button',
+            {
+              class: 'primary',
+              type: 'button',
+              onclick: (e: Event) => save(e.currentTarget as HTMLButtonElement),
+            },
+            `儲存「${spec.title}」`,
+          ),
+          h(
+            'button',
+            {
+              class: 'ghost',
+              type: 'button',
+              onclick: () => {
+                configDrafts.delete(key);
+                render();
+              },
+            },
+            '放棄修改',
+          ),
+        )
+      : null,
+  );
+}
+
+function proposeRule() {
+  const ta = h('textarea', {
+    rows: 2,
+    placeholder: '用一句中文寫，例如：王小明每月第一週不排司琴',
+    'aria-label': '新規則',
+  }) as HTMLTextAreaElement;
+  const msg = h('p', { class: 'muted cfg-msg' });
+  return h(
+    'div',
+    { class: 'panel' },
+    h('h2', {}, '提出新規則'),
+    h(
+      'p',
+      { class: 'muted' },
+      '任何人都可以用中文提出。提出後會先列為「待處理」，不影響排班；管理員（或請 AI）把它寫成程式看得懂的寫法、改成「生效」後才會用在排班。',
+    ),
+    ta,
+    msg,
+    h(
+      'div',
+      { class: 'toolbar' },
+      h(
+        'button',
+        {
+          class: 'primary',
+          type: 'button',
+          onclick: async () => {
+            const text = ta.value.trim();
+            if (!text) return;
+            try {
+              const r = await api<{ id: string }>('POST', `/years/${state.year}/rules`, { text });
+              configDrafts.clear();
+              await loadYear();
+              setFlash(`已提出規則 ${r.id}，等管理員處理`);
+            } catch (e) {
+              msg.className = 'bad cfg-msg';
+              msg.textContent = (e as Error).message;
+            }
+          },
+        },
+        '提出',
+      ),
+    ),
+  );
+}
+
+function advancedYaml() {
   const admin = state.me?.role === 'admin';
   const ta = h(
     'textarea',
-    { spellcheck: 'false', readonly: !admin || undefined, rows: 30 },
+    { spellcheck: 'false', readonly: !admin || undefined, rows: 24, class: 'code' },
     state.data!.yaml,
   ) as HTMLTextAreaElement;
   const msg = h(
@@ -906,7 +1252,7 @@ function viewConfig() {
     try {
       const p = prepare(ta.value);
       msg.className = 'good';
-      msg.textContent = `格式沒問題：${p.cfg.roles.size} 個崗位、${p.cfg.rules.length} 條規則、${p.services.length} 次聚會`;
+      msg.textContent = `格式沒問題：${p.cfg.roles.size} 個崗位、${p.cfg.rules.length} 條生效的規則、${p.services.length} 次聚會`;
       return true;
     } catch (e) {
       msg.className = 'bad';
@@ -916,40 +1262,231 @@ function viewConfig() {
   };
   const save = async () => {
     if (!validate()) return;
-    const summary = prompt('這次改了什麼？（會記在變更紀錄）', '修改設定');
-    if (summary === null) return;
+    if (!confirm('整份匯入會換掉上面各區的全部設定，確定嗎？')) return;
     try {
       await api('PUT', `/years/${state.year}/config`, {
         yaml: ta.value,
         version: state.data!.version,
-        summary,
+        summary: '匯入整份設定檔',
       });
+      configDrafts.clear();
       await loadYear();
-      setFlash('設定已存');
+      setFlash('設定已匯入');
     } catch (e) {
       await failWrite(e);
     }
   };
-  return [
+  const download = () => {
+    const a = h('a', {
+      href: URL.createObjectURL(new Blob([state.data!.yaml], { type: 'text/yaml' })),
+      download: `服事表設定_${state.year}.yaml`,
+    });
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  return h(
+    'details',
+    { class: 'panel cfg-section', open: !state.data!.config || undefined },
+    h('summary', {}, h('span', { class: 'cfg-title' }, '進階：YAML 設定檔')),
     h(
       'p',
       { class: 'muted' },
-      '人員、崗位、規則、行事曆、不能服事都在這裡，格式跟排服事表 plugin 的 YAML 一樣（規則寫法見 plugin 的 references/rules.md）。',
-      admin ? '' : '只有管理員可以改。',
+      '上面各區存檔時會自動產生這份 YAML，格式跟排服事表 plugin 一樣，可以下載給 AI 或 plugin 用。',
+      admin ? '管理員也可以貼上整份 YAML 匯入（會換掉上面全部的設定）。' : '',
     ),
     ta,
     msg,
     h(
       'div',
       { class: 'toolbar' },
-      h('button', { class: 'ghost', onclick: validate }, '檢查格式'),
-      admin ? h('button', { class: 'primary', onclick: save }, '儲存') : null,
-      h(
-        'span',
-        { class: 'muted' },
-        `最後修改：${fmtTime(state.data!.updatedAt)} ${state.data!.updatedBy ?? ''}`,
-      ),
+      h('button', { class: 'ghost', type: 'button', onclick: download }, '下載 YAML'),
+      h('button', { class: 'ghost', type: 'button', onclick: validate }, '檢查格式'),
+      admin ? h('button', { class: 'primary', type: 'button', onclick: save }, '整份匯入') : null,
     ),
+  );
+}
+
+const RULE_TYPE_NAME: Record<string, string> = {
+  note: '備註（不影響排班）',
+  when: 'when：某條件時一定要／不能排誰',
+  count: 'count：某人／群組的次數上下限',
+  pair_count: 'pair_count：兩人搭配的次數',
+  same_week_once: 'same_week_once：同一週不重複服事',
+  no_consecutive: 'no_consecutive：不連續兩週同崗位',
+  balance_role: 'balance_role：同崗位次數平均',
+  balance_person: 'balance_person：每人各季次數平均',
+  max_load: 'max_load：服事不集中在少數人',
+};
+
+function viewConfig() {
+  const c = state.data!.config;
+  const admin = state.me?.role === 'admin';
+  const roleOptions = (): Array<[string, string]> => (c?.roles ?? []).map((r) => [r.name, r.name]);
+  const people = h(
+    'datalist',
+    { id: 'people-list' },
+    c ? allPeople().map((p) => h('option', { value: p })) : null,
+  );
+  const meta = h(
+    'p',
+    { class: 'muted' },
+    `最後修改：${fmtTime(state.data!.updatedAt)} ${state.data!.updatedBy ?? ''}`,
+  );
+  if (!c)
+    return [
+      h(
+        'p',
+        { class: 'bad' },
+        '這一年的設定檔讀不懂，沒辦法用表單編輯。請管理員在「進階」修好後整份匯入。',
+      ),
+      advancedYaml(),
+    ];
+
+  const pending = c.rules.filter((r) => r.status === 'pending').length;
+  return [
+    people,
+    h(
+      'p',
+      { class: 'muted' },
+      '設定分成下面幾區，每區改完按該區的「儲存」。排班者可以改「不能服事」「行事曆」「指定格子」；其他區只有管理員可以改。',
+    ),
+    pending ? h('p', { class: 'flash' }, `有 ${pending} 條提出的規則待處理，見「規則」。`) : null,
+    sectionEditor<UnavailableRow>({
+      section: 'unavailable',
+      title: '不能服事',
+      intro:
+        '誰哪些時候不能服事。時間可以寫 Q2（整季）、3/7（某一天）、或 2027-07-01~2027-08-15（一段期間）。',
+      addOnTop: true,
+      open: true,
+      fields: [
+        { key: 'person', label: '誰', kind: 'text', placeholder: '名字' },
+        {
+          key: 'when',
+          label: '什麼時候',
+          kind: 'text',
+          placeholder: 'Q2、3/7、2027-07-01~2027-08-15',
+        },
+        { key: 'note', label: '備註', kind: 'text', placeholder: '可不填' },
+      ],
+      blank: () => ({ person: '', when: '', note: '' }),
+    }),
+    sectionEditor<EventRow>({
+      section: 'events',
+      title: '行事曆',
+      intro:
+        '有節日的主日。規則會照節日名稱判斷，例如名稱裡有「聖餐」就套用聖餐的規則；同一天有兩個節日用「/」分開。',
+      fields: [
+        { key: 'date', label: '日期', kind: 'date' },
+        { key: 'name', label: '節日', kind: 'text', placeholder: '例如：復活節/聖餐', wide: true },
+      ],
+      blank: () => ({ date: '', name: '' }),
+    }),
+    sectionEditor<FixedRow>({
+      section: 'fixed',
+      title: '指定格子',
+      intro: '人手決定、排班不會動的格子，例如主禮、領唱、招待。在服事表上這些格子是灰色的。',
+      fields: [
+        { key: 'date', label: '日期', kind: 'date' },
+        { key: 'role', label: '崗位', kind: 'select', options: roleOptions },
+        { key: 'names', label: '誰', kind: 'list', placeholder: '多個人用「、」分開' },
+      ],
+      blank: () => ({
+        date: '',
+        role: c.roles.find((r) => r.input)?.name ?? c.roles[0]?.name ?? '',
+        names: [],
+      }),
+    }),
+    proposeRule(),
+    sectionEditor<RuleRow>({
+      section: 'rules',
+      title: '規則',
+      intro: admin
+        ? '「中文說明」是給人看的；排班程式只看「種類」和「寫法」。待處理的規則請寫好寫法、把狀態改成「生效」再儲存。看不懂寫法可以把中文說明交給 AI 翻。'
+        : '排班會照「生效」的規則排。想新增規則，請用上面的「提出新規則」。',
+      fields: [
+        { key: 'id', label: '編號', kind: 'text' },
+        {
+          key: 'status',
+          label: '狀態',
+          kind: 'select',
+          options: () => Object.entries(RULE_STATUS_NAME) as Array<[string, string]>,
+        },
+        { key: 'text', label: '中文說明', kind: 'textarea', wide: true },
+        {
+          key: 'type',
+          label: '種類',
+          kind: 'select',
+          options: () => Object.entries(RULE_TYPE_NAME),
+        },
+        {
+          key: 'hard',
+          label: '一定要／盡量',
+          kind: 'select',
+          options: () => [
+            ['null', '照種類預設'],
+            ['true', '一定要'],
+            ['false', '盡量'],
+          ],
+        },
+        { key: 'weight', label: '權重', kind: 'number', placeholder: '可不填' },
+        {
+          key: 'params',
+          label: '寫法',
+          kind: 'yaml',
+          wide: true,
+          placeholder: '例如：\nif: {event: 聖餐}\nforbid: [{role: "*", person: 胡庭瑞}]',
+        },
+      ],
+      blank: () => ({
+        id: nextProposalId(c.rules),
+        text: '',
+        type: 'note',
+        hard: null,
+        weight: null,
+        status: 'pending',
+        params: {},
+        proposedBy: state.me?.email ?? '',
+      }),
+    }),
+    sectionEditor<GroupRow>({
+      section: 'groups',
+      title: '群組',
+      intro: '崗位的名單可以寫「group:執事」代表整個群組。',
+      fields: [
+        { key: 'name', label: '群組', kind: 'text' },
+        { key: 'members', label: '成員', kind: 'list', wide: true },
+      ],
+      blank: () => ({ name: '', members: [] }),
+    }),
+    sectionEditor<RoleRow>({
+      section: 'roles',
+      title: '崗位',
+      intro:
+        '「可以排的人」可以寫名字或 group:群組。勾「人手填」的崗位排班不會動，只讀「指定格子」。',
+      fields: [
+        { key: 'name', label: '崗位', kind: 'text' },
+        { key: 'count', label: '每週幾人', kind: 'number' },
+        { key: 'input', label: '人手填', kind: 'check' },
+        { key: 'weekly', label: '每週都有', kind: 'check' },
+        { key: 'pool', label: '可以排的人', kind: 'list', wide: true },
+        { key: 'manual', label: '只能人手填的人', kind: 'list', wide: true, placeholder: '可不填' },
+      ],
+      blank: () => ({ name: '', count: 1, input: false, weekly: true, pool: [], manual: [] }),
+    }),
+    sectionEditor<ExtraServiceRow>({
+      section: 'extraServices',
+      title: '特別聚會',
+      intro: '主日以外要排的聚會，例如 12/31 年末禱告會。',
+      fields: [
+        { key: 'date', label: '日期', kind: 'date' },
+        { key: 'name', label: '名稱', kind: 'text' },
+        { key: 'roles', label: '要排的崗位', kind: 'list', wide: true },
+        { key: 'needInput', label: '要人手填的崗位', kind: 'list', placeholder: '例如：領唱' },
+      ],
+      blank: () => ({ date: '', name: '', tags: [], roles: [], needInput: [] }),
+    }),
+    advancedYaml(),
+    meta,
   ];
 }
 

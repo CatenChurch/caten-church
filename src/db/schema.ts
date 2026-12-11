@@ -3,6 +3,7 @@ import {
   index,
   integer,
   primaryKey,
+  real,
   sqliteTable,
   text,
   uniqueIndex,
@@ -153,14 +154,138 @@ export const scheduleMembers = sqliteTable('schedule_members', {
   createdAt: text('created_at').notNull().default(now),
 });
 
-/** One YAML configuration per year; `version` guards concurrent config edits. */
+/**
+ * One configuration per year; `version` guards concurrent config edits.
+ * The `schedule_*` tables below hold the configuration row by row (edited with the workbench forms);
+ * `config_yaml` is generated from them on every save and is what the solver, checker and public pages read.
+ * `normalized_at` is null for years created before the tables existed; they are filled on first read.
+ */
 export const scheduleYears = sqliteTable('schedule_years', {
   year: integer('year').primaryKey(),
   configYaml: text('config_yaml').notNull(),
   version: integer('version').notNull().default(1),
   updatedAt: text('updated_at').notNull().default(now),
   updatedBy: text('updated_by'),
+  normalizedAt: text('normalized_at'),
 });
+
+const yearRef = () =>
+  integer('year')
+    .notNull()
+    .references(() => scheduleYears.year, { onDelete: 'cascade' });
+
+/** 群組（執事、長老…），`sort` keeps the order people typed them in. */
+export const scheduleGroups = sqliteTable(
+  'schedule_groups',
+  { year: yearRef(), name: text('name').notNull(), sort: integer('sort').notNull() },
+  (t) => [primaryKey({ columns: [t.year, t.name] })],
+);
+
+export const scheduleGroupMembers = sqliteTable(
+  'schedule_group_members',
+  {
+    year: yearRef(),
+    groupName: text('group_name').notNull(),
+    person: text('person').notNull(),
+    sort: integer('sort').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.year, t.groupName, t.person] })],
+);
+
+/** 崗位；`input` = filled by hand (主禮、領唱), `weekly` = 0 for special-service-only roles. */
+export const scheduleRoles = sqliteTable(
+  'schedule_roles',
+  {
+    year: yearRef(),
+    name: text('name').notNull(),
+    sort: integer('sort').notNull(),
+    count: integer('count').notNull().default(1),
+    input: integer('input', { mode: 'boolean' }).notNull().default(false),
+    weekly: integer('weekly', { mode: 'boolean' }).notNull().default(true),
+  },
+  (t) => [primaryKey({ columns: [t.year, t.name] })],
+);
+
+/** Who may fill a role: `kind` is `'pool'` (scheduled) or `'manual'` (hand-filled only); `member` may be `group:執事`. */
+export const scheduleRolePeople = sqliteTable(
+  'schedule_role_people',
+  {
+    year: yearRef(),
+    role: text('role').notNull(),
+    kind: text('kind').notNull(),
+    member: text('member').notNull(),
+    sort: integer('sort').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.year, t.role, t.kind, t.member] })],
+);
+
+/** 行事曆：`name` may hold several tags joined by `/` (`復活節/聖餐`). */
+export const scheduleEvents = sqliteTable(
+  'schedule_events',
+  { year: yearRef(), date: text('date').notNull(), name: text('name').notNull() },
+  (t) => [primaryKey({ columns: [t.year, t.date] })],
+);
+
+/** 指定格子 (hand-assigned, locked cells); `names` is a JSON string array like `schedule_cells`. */
+export const scheduleFixed = sqliteTable(
+  'schedule_fixed',
+  {
+    year: yearRef(),
+    date: text('date').notNull(),
+    role: text('role').notNull(),
+    names: text('names').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.year, t.date, t.role] })],
+);
+
+/** 不能服事：`when` is `Q2`, `3/7` or `2027-07-01~2027-08-15`. */
+export const scheduleUnavailable = sqliteTable(
+  'schedule_unavailable',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    year: yearRef(),
+    person: text('person').notNull(),
+    when: text('when').notNull(),
+    note: text('note').notNull().default(''),
+  },
+  (t) => [index('schedule_unavailable_year').on(t.year)],
+);
+
+/** 特別聚會 (e.g. 12/31 年末禱告會); list columns are JSON string arrays. */
+export const scheduleExtraServices = sqliteTable(
+  'schedule_extra_services',
+  {
+    year: yearRef(),
+    date: text('date').notNull(),
+    name: text('name').notNull().default(''),
+    tags: text('tags').notNull().default('[]'),
+    roles: text('roles').notNull(),
+    needInput: text('need_input').notNull().default('[]'),
+  },
+  (t) => [primaryKey({ columns: [t.year, t.date] })],
+);
+
+/**
+ * 排班規則. The common fields are columns; each rule type's own fields (`if`, `require`, `per`, `min`…)
+ * live in `params` (JSON). `status`: `'active'`, `'pending'` (proposed in plain Chinese, not yet
+ * written as a rule) or `'disabled'`; only active rules reach the solver.
+ */
+export const scheduleRules = sqliteTable(
+  'schedule_rules',
+  {
+    year: yearRef(),
+    id: text('id').notNull(),
+    sort: integer('sort').notNull(),
+    text: text('text').notNull().default(''),
+    type: text('type').notNull(),
+    hard: integer('hard', { mode: 'boolean' }),
+    weight: real('weight'),
+    status: text('status').notNull().default('active'),
+    params: text('params').notNull().default('{}'),
+    proposedBy: text('proposed_by').notNull().default(''),
+  },
+  (t) => [primaryKey({ columns: [t.year, t.id] })],
+);
 
 /** One row per filled (year, date, role) cell; `names` is a JSON string array. */
 export const scheduleCells = sqliteTable(
