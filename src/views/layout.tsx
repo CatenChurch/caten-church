@@ -136,7 +136,7 @@ export function Page(props: PageProps) {
           跳到主要內容
         </a>
         <header class="site-header">
-          <nav class="navbar navbar-expand-md container">
+          <nav class="navbar navbar-expand-lg container">
             <a class="site-brand" href="/">
               <img src={s.logoUrl} width="36" height="36" alt="" />
               <span>{s.siteName}</span>

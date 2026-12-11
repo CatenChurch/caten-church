@@ -213,6 +213,7 @@ a {
   font-weight: 700;
   font-size: 1.25rem;
   letter-spacing: 0.1em;
+  white-space: nowrap;
 }
 .site-brand img {
   object-fit: contain;
@@ -228,7 +229,8 @@ a {
   line-height: 1;
   padding: 0;
 }
-@media (max-width: 767.98px) {
+/* 選單在 992px 以下收成漢堡選單（navbar-expand-lg）；平板寬度放不下全部項目加會員名字 */
+@media (max-width: 991.98px) {
   .site-header .navbar-toggler {
     display: inline-flex;
     align-items: center;
@@ -239,6 +241,7 @@ a {
   box-shadow: 0 0 0 3px var(--bs-focus-ring-color);
 }
 .site-nav .nav-link {
+  white-space: nowrap;
   color: var(--ink-soft);
   font-weight: 500;
   font-size: 0.96rem;
@@ -270,7 +273,7 @@ a {
   color: var(--primary);
   background: var(--primary-soft);
 }
-@media (max-width: 767.98px) {
+@media (max-width: 991.98px) {
   .site-header .navbar-collapse {
     padding: 0.65rem 0 1rem;
   }
