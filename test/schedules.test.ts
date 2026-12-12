@@ -3,7 +3,7 @@ import { exports } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import * as schema from '../src/db/schema';
 import { env } from 'cloudflare:test';
-import { loadPublicSchedule } from '../src/data/schedules';
+import { loadPublicSchedule, loadRecentSchedule } from '../src/data/schedules';
 import { BASE, createUser, db, get, signInAs } from './helpers';
 
 const SAMPLE_YAML = `year: 2027
@@ -294,6 +294,11 @@ describe('service schedules integration', () => {
 
     const html = await (await get('/schedules?year=2027&q=1')).text();
     expect(html).toContain('新年主日');
+
+    // 預設的「近期」：前一週到未來三個月，跨年，沒人排的聚會不列
+    const recent = await loadRecentSchedule(env.DB, dec);
+    expect(recent?.services.map((s) => s.date)).toEqual(['2026-12-31', '2027-01-03']);
+    expect(recent?.services.map((s) => s.year)).toEqual([2026, 2027]);
   });
 
   it('edits settings section by section with forms, and keeps YAML in step', async () => {

@@ -10,6 +10,7 @@ import {
   users,
 } from '../db/schema';
 import {
+  addDays,
   cellKey,
   label as formatScheduleDate,
   serviceQuarter,
@@ -158,6 +159,46 @@ export async function loadPublicSchedule(
       return data;
   }
   return loadPublicYear(d1, years, years.includes(currentYear) ? currentYear : years[0]!);
+}
+
+export type PublicService = PublicScheduleData['services'][number] & { year: number };
+
+export interface RecentScheduleData {
+  roles: string[];
+  services: PublicService[];
+}
+
+/**
+ * Services from a week ago through the next few months, across year boundaries (e.g. late
+ * December shows this year's last Sundays, the year-end prayer meeting, then next January).
+ * Services nobody has been assigned to are left out.
+ */
+export async function loadRecentSchedule(
+  d1: D1Database,
+  now = new Date(),
+  { back = 7, ahead = 91 } = {},
+): Promise<RecentScheduleData | null> {
+  const today = taipeiTodayYmd(now);
+  const from = addDays(today, -back);
+  const to = addDays(today, ahead);
+  const yearRows = await drizzle(d1)
+    .select({ year: scheduleYears.year })
+    .from(scheduleYears)
+    .orderBy(asc(scheduleYears.year));
+  const years = yearRows.map((r) => r.year);
+  const roles: string[] = [];
+  const services: PublicService[] = [];
+  for (const y of years) {
+    if (y < Number(from.slice(0, 4)) || y > Number(to.slice(0, 4))) continue;
+    const data = await loadPublicYear(d1, years, y);
+    if (!data) continue;
+    for (const svc of data.services) {
+      if (svc.date < from || svc.date > to || Object.keys(svc.cells).length === 0) continue;
+      services.push({ ...svc, year: y });
+      for (const r of data.roles) if (!roles.includes(r)) roles.push(r);
+    }
+  }
+  return services.length ? { roles, services } : null;
 }
 
 async function loadPublicYear(
