@@ -94,6 +94,54 @@ describe('finding the member behind a sign-in', () => {
     expect(await identitiesOf(owner.userId)).toHaveLength(1);
     expect(await identitiesOf(other.id)).toHaveLength(0);
   });
+
+  const line = (): SsoProfile => ({
+    provider: 'line',
+    providerUserId: 'l-1',
+    email: null,
+    emailVerified: false,
+    name: '林小明',
+  });
+  const emailOf = async (userId: number) =>
+    (await db().select().from(users).where(eq(users.id, userId)))[0]!.email;
+
+  it('gives a LINE-only member the verified email of the Google account they link', async () => {
+    const { userId } = await signInWithIdentity(env.DB, line());
+    expect(await emailOf(userId)).toBeNull();
+    await signInWithIdentity(env.DB, google({ email: ' Member@Example.com ' }), userId);
+    expect(await emailOf(userId)).toBe('member@example.com');
+  });
+
+  it('fills in a missing email when a member signs in again with an already-linked Google', async () => {
+    const member = await importedMember(null);
+    await db()
+      .insert(oauthAccounts)
+      .values({ userId: member.id, provider: 'google', providerUserId: 'g-1' });
+    await signInWithIdentity(env.DB, google());
+    expect(await emailOf(member.id)).toBe('member@example.com');
+  });
+
+  it('never replaces an existing email, and never takes an unverified one', async () => {
+    const member = await importedMember('old@example.com');
+    await signInWithIdentity(env.DB, google({ providerUserId: 'g-2' }), member.id);
+    expect(await emailOf(member.id)).toBe('old@example.com');
+
+    const { userId } = await signInWithIdentity(env.DB, line());
+    await signInWithIdentity(
+      env.DB,
+      google({ provider: 'facebook', providerUserId: 'fb-1', emailVerified: false }),
+      userId,
+    );
+    expect(await emailOf(userId)).toBeNull();
+  });
+
+  it('leaves the email empty when another member already has it', async () => {
+    const other = await importedMember('member@example.com');
+    const { userId } = await signInWithIdentity(env.DB, line());
+    await signInWithIdentity(env.DB, google(), userId);
+    expect(await emailOf(userId)).toBeNull();
+    expect(await emailOf(other.id)).toBe('member@example.com');
+  });
 });
 
 describe('sign-in pages', () => {
