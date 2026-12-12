@@ -91,11 +91,14 @@ export async function signInWithIdentity(
     return { userId: sameEmail.id, outcome: 'linked' };
   }
 
-  // An unverified address that another member already uses is not stored: it would collide
-  // with theirs, and nothing shows this person owns it.
+  // Only a verified address is stored, and only if no other member has it. An unverified one
+  // would let whoever owns it be taken into this account later, through the old-site match above.
   const [created] = await db
     .insert(users)
-    .values({ email: sameEmail ? null : email, lastSignInAt: new Date().toISOString() })
+    .values({
+      email: profile.emailVerified && !sameEmail ? email : null,
+      lastSignInAt: new Date().toISOString(),
+    })
     .returning({ id: users.id });
   const userId = created!.id;
   await link(userId);

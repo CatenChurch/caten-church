@@ -140,7 +140,8 @@ auth.post('/auth/dev', async (c) => {
     provider: 'dev',
     providerUserId: 'dev',
     email: 'dev@localhost',
-    emailVerified: false,
+    // Local only. Marked verified so the dev member keeps an email: unverified ones are not stored.
+    emailVerified: true,
     name: '開發用會員',
   });
   await startSession(c, result.userId);
