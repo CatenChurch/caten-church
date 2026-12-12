@@ -2,3 +2,9 @@
 allowBuilds:
   esbuild: true
   workerd: true
+
+# write-excel-file → archiver-node@8 → readdir-glob@3 still asks for minimatch ^10, which has
+# advisories fixed only in 11.0.10. Dependabot can't bump it inside that range, so force it here.
+# (Only the Node build of write-excel-file uses archiver; the browser build doesn't.)
+overrides:
+  minimatch: ^11.0.10
