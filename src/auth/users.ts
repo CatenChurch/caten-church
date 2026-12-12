@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { oauthAccounts, profiles, sessions, users } from '../db/schema';
 
@@ -38,6 +38,10 @@ const normalizeEmail = (email: string | null) => email?.trim().toLowerCase() || 
  *   member: this is how members of the old site, who signed up with email and password,
  *   get their account back.
  * - Otherwise a new member is created.
+ *
+ * A member who has no email yet takes the provider-verified one, on sign-in or on linking.
+ * Without this, someone who first signs in with LINE (which gives no email) never gets one,
+ * even after linking Google: admin notices and the schedule tool both go by email.
  */
 export async function signInWithIdentity(
   d1: D1Database,
@@ -60,6 +64,7 @@ export async function signInWithIdentity(
   if (linked) {
     if (currentUserId !== null && linked.userId !== currentUserId) throw new IdentityInUseError();
     await touchSignIn(d1, linked.userId);
+    await adoptVerifiedEmail(d1, linked.userId, profile);
     return { userId: linked.userId, outcome: 'signed_in' };
   }
 
@@ -72,6 +77,7 @@ export async function signInWithIdentity(
 
   if (currentUserId !== null) {
     await link(currentUserId);
+    await adoptVerifiedEmail(d1, currentUserId, profile);
     return { userId: currentUserId, outcome: 'linked' };
   }
 
@@ -94,6 +100,27 @@ export async function signInWithIdentity(
   const userId = created!.id;
   await link(userId);
   return { userId, outcome: 'created' };
+}
+
+/**
+ * Fills in a member's missing email from a provider-verified one. An existing email is never
+ * replaced, and an address another member already has is left alone (the admins can merge
+ * the two accounts).
+ */
+async function adoptVerifiedEmail(d1: D1Database, userId: number, profile: SsoProfile) {
+  const email = normalizeEmail(profile.email);
+  if (!email || !profile.emailVerified) return;
+  const db = drizzle(d1);
+  const [taken] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.email, email))
+    .limit(1);
+  if (taken) return;
+  await db
+    .update(users)
+    .set({ email })
+    .where(and(eq(users.id, userId), isNull(users.email)));
 }
 
 async function touchSignIn(d1: D1Database, userId: number) {
