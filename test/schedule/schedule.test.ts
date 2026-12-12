@@ -284,6 +284,13 @@ describe('排班', () => {
     expect(general.some((g) => g.includes('外聘'))).toBe(false);
   });
 
+  test('檢查把指定格子當成已填（表上沒存也不算缺）', () => {
+    const cfg = base([], { fixed: { '1/3': { 司會: '甲' } } });
+    const { general } = checkTable(cfg, new Map(), 1);
+    expect(general.some((g) => g.includes('司會 還缺'))).toBe(false);
+    expect(general.some((g) => g.includes('司琴 還缺'))).toBe(true);
+  });
+
   test('範例設定第一季沒有 ❌', () => {
     const cfg = C.loadYaml(
       readFileSync(new URL('../../examples/範例設定.yaml', import.meta.url), 'utf8'),

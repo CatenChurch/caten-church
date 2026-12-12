@@ -1,7 +1,12 @@
 import { Hono } from 'hono';
 import { raw } from 'hono/html';
 import { getSettings, viewState, type AppEnv } from '../app';
-import { loadPublicSchedule, resolveScheduleActor, taipeiTodayYmd } from '../data/schedules';
+import {
+  loadPublicSchedule,
+  loadRecentSchedule,
+  resolveScheduleActor,
+  taipeiTodayYmd,
+} from '../data/schedules';
 import { Page } from '../views/layout';
 
 /** Public service schedule pages (`/schedules`) and the workbench shell (`/schedules/manage`). */
@@ -13,10 +18,13 @@ schedules.get('/', async (c) => {
   const requestedYear =
     Number.isInteger(rawYear) && rawYear >= 2000 && rawYear <= 2100 ? rawYear : undefined;
 
-  const [s, data, actor] = await Promise.all([
+  // 沒指定年份和季：預設看「前一週到未來三個月」，可以跨年
+  const wantRecent = !c.req.query('year') && !c.req.query('q');
+  const [s, data, actor, recent] = await Promise.all([
     getSettings(c),
     loadPublicSchedule(c.env.DB, requestedYear),
     resolveScheduleActor(c.env.DB, c.get('user')),
+    wantRecent ? loadRecentSchedule(c.env.DB) : Promise.resolve(null),
   ]);
 
   const today = taipeiTodayYmd();
@@ -29,8 +37,17 @@ schedules.get('/', async (c) => {
         ? currentQuarter
         : 1;
 
-  const upcoming = data?.services.find((svc) => svc.date >= today) ?? null;
-  const rows = data?.services.filter((svc) => svc.quarter === quarter) ?? [];
+  const roles = recent?.roles ?? data?.roles ?? [];
+  const yearServices = (data?.services ?? []).map((svc) => ({ ...svc, year: data!.year }));
+  const upcoming = (recent?.services ?? yearServices).find((svc) => svc.date >= today) ?? null;
+  const rows = recent?.services ?? yearServices.filter((svc) => svc.quarter === quarter);
+  // 跨年時日期前面加年份，避免 12/27 和 1/3 看不出是哪一年
+  const dateLabel = (svc: { year: number; label: string }) =>
+    recent && svc.year !== currentYear ? `${svc.year}/${svc.label}` : svc.label;
+  const badges = (svc: { name: string; tags: string[] }) => [
+    ...(svc.name ? [svc.name] : []),
+    ...svc.tags,
+  ];
 
   return c.html(
     <Page
@@ -40,16 +57,31 @@ schedules.get('/', async (c) => {
       active="schedules"
       breadcrumb={[{ label: '服事表', href: '/schedules' }]}
       heading="主日服事表"
-      lead={data ? `${data.year} 年各季主日服事安排` : '查詢教會主日各項服事同工安排'}
+      lead={
+        recent
+          ? '前一週到未來三個月的服事安排'
+          : data
+            ? `${data.year} 年各季主日服事安排`
+            : '查詢教會主日各項服事同工安排'
+      }
     >
       <div class="container">
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
           <div class="d-flex flex-wrap align-items-center gap-2">
+            {data && (
+              <a
+                class={`btn btn-sm ${recent ? 'btn-primary' : 'btn-outline-primary'}`}
+                href="/schedules"
+                aria-current={recent ? 'page' : undefined}
+              >
+                近期
+              </a>
+            )}
             {data && data.years.length > 1 && (
               <div class="btn-group" role="group" aria-label="年份">
                 {data.years.map((y) => (
                   <a
-                    class={`btn btn-sm ${y === data.year ? 'btn-primary' : 'btn-outline-primary'}`}
+                    class={`btn btn-sm ${!recent && y === data.year ? 'btn-primary' : 'btn-outline-primary'}`}
                     href={`/schedules?year=${y}`}
                   >
                     {y} 年
@@ -61,9 +93,9 @@ schedules.get('/', async (c) => {
               <div class="btn-group" role="group" aria-label="季度">
                 {[1, 2, 3, 4].map((q) => (
                   <a
-                    class={`btn btn-sm ${q === quarter ? 'btn-primary' : 'btn-outline-primary'}`}
+                    class={`btn btn-sm ${!recent && q === quarter ? 'btn-primary' : 'btn-outline-primary'}`}
                     href={`/schedules?year=${data.year}&q=${q}`}
-                    aria-current={q === quarter ? 'page' : undefined}
+                    aria-current={!recent && q === quarter ? 'page' : undefined}
                   >
                     第 {q} 季
                   </a>
@@ -104,13 +136,13 @@ schedules.get('/', async (c) => {
                   <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2 mb-2">
                     <h2 class="h5 mb-0">
                       <i class="bi bi-calendar-event me-2 text-primary"></i>
-                      近期主日：{upcoming.label}
-                      {upcoming.name ? `（${upcoming.name}）` : ''}
+                      {upcoming.extra ? '近期聚會' : '近期主日'}：{dateLabel(upcoming)}
+                      {badges(upcoming).length ? `（${badges(upcoming).join('、')}）` : ''}
                     </h2>
                     <span class="badge text-bg-light">第 {upcoming.quarter} 季</span>
                   </div>
                   <div class="row row-cols-2 row-cols-sm-3 row-cols-md-4 g-2">
-                    {data.roles.map((role) => (
+                    {roles.map((role) => (
                       <div class="col">
                         <div class="border rounded p-2 h-100 bg-body-tertiary">
                           <div class="small text-muted">{role}</div>
@@ -130,7 +162,7 @@ schedules.get('/', async (c) => {
                     <th scope="col" class="text-nowrap">
                       日期
                     </th>
-                    {data.roles.map((role) => (
+                    {roles.map((role) => (
                       <th scope="col" class="text-nowrap">
                         {role}
                       </th>
@@ -140,20 +172,20 @@ schedules.get('/', async (c) => {
                 <tbody>
                   {rows.length === 0 ? (
                     <tr>
-                      <td colspan={data.roles.length + 1} class="text-center text-muted py-4">
-                        這一季目前沒有聚會資料。
+                      <td colspan={roles.length + 1} class="text-center text-muted py-4">
+                        {recent ? '近期沒有排好的服事。' : '這一季目前沒有聚會資料。'}
                       </td>
                     </tr>
                   ) : (
                     rows.map((svc) => (
                       <tr class={svc.date === upcoming?.date ? 'table-warning' : undefined}>
                         <th scope="row" class="text-nowrap">
-                          {svc.label}
-                          {svc.name && (
-                            <span class="badge text-bg-secondary ms-1 fw-normal">{svc.name}</span>
-                          )}
+                          {dateLabel(svc)}
+                          {badges(svc).map((b) => (
+                            <span class="badge text-bg-secondary ms-1 fw-normal">{b}</span>
+                          ))}
                         </th>
-                        {data.roles.map((role) => (
+                        {roles.map((role) => (
                           <td class="text-nowrap">{svc.cells[role]?.join('、') || ''}</td>
                         ))}
                       </tr>

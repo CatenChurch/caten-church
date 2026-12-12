@@ -10,6 +10,7 @@ import {
   users,
 } from '../db/schema';
 import {
+  addDays,
   cellKey,
   label as formatScheduleDate,
   serviceQuarter,
@@ -115,13 +116,21 @@ export interface PublicScheduleData {
     date: string;
     label: string;
     name: string;
+    /** 行事曆（節期）與特別聚會的標籤 */
+    tags: string[];
+    /** 特別聚會（不是主日） */
+    extra: boolean;
     quarter: number;
     cells: Record<string, string[]>;
   }>;
   updatedAt: string;
 }
 
-/** Loads the public-facing service schedule for the selected (or default) year. */
+/**
+ * Loads the public-facing service schedule for the selected (or default) year.
+ * Default: the first year from this year on that still has an upcoming Sunday with someone
+ * assigned. So a year created only for its year-end prayer meeting doesn't hide next year.
+ */
 export async function loadPublicSchedule(
   d1: D1Database,
   requestedYear?: number,
@@ -135,11 +144,69 @@ export async function loadPublicSchedule(
   if (yearRows.length === 0) return null;
 
   const years = yearRows.map((r) => r.year);
-  const currentYear = Number(taipeiTodayYmd(now).slice(0, 4));
-  const year =
-    (requestedYear && years.includes(requestedYear) ? requestedYear : undefined) ??
-    (years.includes(currentYear) ? currentYear : years[0]!);
+  if (requestedYear && years.includes(requestedYear))
+    return loadPublicYear(d1, years, requestedYear);
 
+  const today = taipeiTodayYmd(now);
+  const currentYear = Number(today.slice(0, 4));
+  for (const y of [...years].reverse().filter((y) => y >= currentYear)) {
+    const data = await loadPublicYear(d1, years, y);
+    if (
+      data?.services.some(
+        (svc) => !svc.extra && svc.date >= today && Object.keys(svc.cells).length > 0,
+      )
+    )
+      return data;
+  }
+  return loadPublicYear(d1, years, years.includes(currentYear) ? currentYear : years[0]!);
+}
+
+export type PublicService = PublicScheduleData['services'][number] & { year: number };
+
+export interface RecentScheduleData {
+  roles: string[];
+  services: PublicService[];
+}
+
+/**
+ * Services from a week ago through the next few months, across year boundaries (e.g. late
+ * December shows this year's last Sundays, the year-end prayer meeting, then next January).
+ * Services nobody has been assigned to are left out.
+ */
+export async function loadRecentSchedule(
+  d1: D1Database,
+  now = new Date(),
+  { back = 7, ahead = 91 } = {},
+): Promise<RecentScheduleData | null> {
+  const today = taipeiTodayYmd(now);
+  const from = addDays(today, -back);
+  const to = addDays(today, ahead);
+  const yearRows = await drizzle(d1)
+    .select({ year: scheduleYears.year })
+    .from(scheduleYears)
+    .orderBy(asc(scheduleYears.year));
+  const years = yearRows.map((r) => r.year);
+  const roles: string[] = [];
+  const services: PublicService[] = [];
+  for (const y of years) {
+    if (y < Number(from.slice(0, 4)) || y > Number(to.slice(0, 4))) continue;
+    const data = await loadPublicYear(d1, years, y);
+    if (!data) continue;
+    for (const svc of data.services) {
+      if (svc.date < from || svc.date > to || Object.keys(svc.cells).length === 0) continue;
+      services.push({ ...svc, year: y });
+      for (const r of data.roles) if (!roles.includes(r)) roles.push(r);
+    }
+  }
+  return services.length ? { roles, services } : null;
+}
+
+async function loadPublicYear(
+  d1: D1Database,
+  years: number[],
+  year: number,
+): Promise<PublicScheduleData | null> {
+  const db = drizzle(d1);
   const [yearRow] = await db
     .select({
       year: scheduleYears.year,
@@ -192,6 +259,8 @@ export async function loadPublicSchedule(
         date: s.date,
         label: formatScheduleDate(s.date),
         name: s.name,
+        tags: s.tags.filter((t) => t && t !== s.name),
+        extra: s.extra,
         quarter: serviceQuarter(s),
         cells,
       };
@@ -215,6 +284,8 @@ export async function loadPublicSchedule(
       date,
       label: formatScheduleDate(date),
       name: '',
+      tags: [],
+      extra: new Date(`${date}T00:00:00Z`).getUTCDay() !== 0,
       quarter: Math.floor((month - 1) / 3) + 1,
       cells,
     };

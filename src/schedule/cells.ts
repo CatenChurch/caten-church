@@ -126,7 +126,9 @@ export function cellsForCheck(cfg: Config, services: Service[], table: Table) {
     }
   }
   for (const [k, c] of cells) {
-    if (cfg.roles.get(c.role)!.input && c.locked !== null) assignment.set(k, [...c.locked]);
+    if (c.locked === null) continue;
+    // 手填崗位以指定格子為準；其他崗位跟工作台一樣：表上沒填才用指定格子
+    if (cfg.roles.get(c.role)!.input || !assignment.has(k)) assignment.set(k, [...c.locked]);
   }
   return { cells, assignment, warnings };
 }
