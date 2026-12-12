@@ -1,7 +1,14 @@
-import { asc, desc, eq, gte } from 'drizzle-orm';
+import { asc, desc, eq, gte, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import type { CurrentUser } from '../auth/users';
-import { scheduleCells, scheduleChanges, scheduleMembers, scheduleYears } from '../db/schema';
+import {
+  profiles,
+  scheduleCells,
+  scheduleChanges,
+  scheduleMembers,
+  scheduleYears,
+  users,
+} from '../db/schema';
 import {
   cellKey,
   label as formatScheduleDate,
@@ -19,6 +26,42 @@ export interface ScheduleActor {
   isSiteAdmin: boolean;
 }
 
+const PLACEHOLDER_RE = /^user-(\d+)@local$/;
+
+/**
+ * Stand-in recorded as `who` / `updated_by` for a site admin whose account has no email
+ * (e.g. signed up with LINE). Shown to people through {@link displayActors}.
+ */
+export const placeholderEmail = (userId: number) => `user-${userId}@local`;
+
+/**
+ * Maps each `who` value to the text shown in the workbench. Real emails stay as they are;
+ * a placeholder becomes the member's profile name, or their email if one has been filled in
+ * since, or `會員 #id` when neither exists.
+ */
+export async function displayActors(
+  d1: D1Database,
+  whos: Array<string | null | undefined>,
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const ids = new Map<number, string>();
+  for (const who of whos) {
+    if (!who || out.has(who)) continue;
+    out.set(who, who);
+    const m = PLACEHOLDER_RE.exec(who);
+    if (m) ids.set(Number(m[1]), who);
+  }
+  if (!ids.size) return out;
+  const rows = await drizzle(d1)
+    .select({ id: users.id, email: users.email, name: profiles.name })
+    .from(users)
+    .leftJoin(profiles, eq(profiles.userId, users.id))
+    .where(inArray(users.id, [...ids.keys()]));
+  const found = new Map(rows.map((r) => [r.id, r.name?.trim() || r.email || '']));
+  for (const [id, who] of ids) out.set(who, found.get(id) || `會員 #${id}`);
+  return out;
+}
+
 /**
  * Resolves the signed-in user's schedule permission.
  * Site admins (`users.isAdmin`) automatically have schedule `'admin'` permission;
@@ -32,7 +75,7 @@ export async function resolveScheduleActor(
   const email = user.email?.trim().toLowerCase() ?? '';
   if (user.isAdmin) {
     return {
-      email: email || `user-${user.id}@local`,
+      email: email || placeholderEmail(user.id),
       name: user.name ?? '',
       role: 'admin',
       isSiteAdmin: true,

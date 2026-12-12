@@ -3,7 +3,12 @@ import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { AppContext, AppEnv } from '../app';
-import { resolveScheduleActor, type ScheduleActor, type ScheduleRole } from '../data/schedules';
+import {
+  displayActors,
+  resolveScheduleActor,
+  type ScheduleActor,
+  type ScheduleRole,
+} from '../data/schedules';
 import { scheduleCells, scheduleChanges, scheduleMembers, scheduleYears } from '../db/schema';
 import { ensureNormalized, getYearRow, readForm, saveForm } from '../data/schedule-config';
 import { loadYaml } from '../schedule/config';
@@ -202,6 +207,7 @@ schedulesApi.get('/years/:year', async (c) => {
     .from(scheduleCells)
     .where(eq(scheduleCells.year, year))
     .orderBy(asc(scheduleCells.date), asc(scheduleCells.role));
+  const who = await displayActors(c.env.DB, [y.updatedBy]);
 
   return c.json({
     year,
@@ -210,7 +216,7 @@ schedulesApi.get('/years/:year', async (c) => {
     config: form,
     version: y.version,
     updatedAt: y.updatedAt,
-    updatedBy: y.updatedBy,
+    updatedBy: y.updatedBy ? (who.get(y.updatedBy) ?? y.updatedBy) : y.updatedBy,
     cells: rows.map((r) => ({ ...r, names: JSON.parse(r.names) as string[] })),
   });
 });
@@ -459,7 +465,11 @@ schedulesApi.get('/years/:year/changes', async (c) => {
     .where(eq(scheduleChanges.year, year))
     .orderBy(desc(scheduleChanges.id))
     .limit(200);
-  return c.json(rows);
+  const who = await displayActors(
+    c.env.DB,
+    rows.map((r) => r.who),
+  );
+  return c.json(rows.map((r) => ({ ...r, who: who.get(r.who) ?? r.who })));
 });
 
 // --- Schedule Members ---
