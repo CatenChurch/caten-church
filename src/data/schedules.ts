@@ -13,6 +13,7 @@ import {
   cellKey,
   label as formatScheduleDate,
   serviceQuarter,
+  splitKey,
   type Service,
 } from '../schedule/config';
 import { prepare, type Prepared } from '../schedule/pipeline';
@@ -182,7 +183,9 @@ export async function loadPublicSchedule(
     const services = prepared.services.map((s: Service) => {
       const cells: Record<string, string[]> = {};
       for (const role of roles) {
-        const names = cellMap.get(cellKey(s.date, role));
+        // Same as the workbench: a filled cell wins, otherwise the config's `fixed` assignment.
+        const k = cellKey(s.date, role);
+        const names = cellMap.get(k) ?? prepared.cfg.fixed.get(k);
         if (names?.length) cells[role] = names;
       }
       return {
@@ -227,7 +230,10 @@ export interface MemberDuty {
   names: string[];
 }
 
-/** Finds upcoming service duties matching a member's profile display name. */
+/**
+ * Finds upcoming service duties matching a member's profile display name.
+ * Includes the config's `fixed` assignments (e.g. 主禮, 領唱), which are not stored as cells.
+ */
 export async function findMemberUpcomingDuties(
   d1: D1Database,
   memberName: string,
@@ -236,39 +242,59 @@ export async function findMemberUpcomingDuties(
 ): Promise<MemberDuty[]> {
   const target = memberName.trim();
   if (!target) return [];
-  const rows = await drizzle(d1)
-    .select({
-      year: scheduleCells.year,
-      date: scheduleCells.date,
-      role: scheduleCells.role,
-      names: scheduleCells.names,
-    })
-    .from(scheduleCells)
-    .where(gte(scheduleCells.date, todayYmd))
-    .orderBy(asc(scheduleCells.date), asc(scheduleCells.role));
+  const db = drizzle(d1);
+  const [rows, yearRows] = await Promise.all([
+    db
+      .select({
+        year: scheduleCells.year,
+        date: scheduleCells.date,
+        role: scheduleCells.role,
+        names: scheduleCells.names,
+      })
+      .from(scheduleCells)
+      .where(gte(scheduleCells.date, todayYmd)),
+    db
+      .select({ year: scheduleYears.year, configYaml: scheduleYears.configYaml })
+      .from(scheduleYears)
+      .where(gte(scheduleYears.year, Number(todayYmd.slice(0, 4)))),
+  ]);
 
-  const duties: MemberDuty[] = [];
-  for (const row of rows) {
-    let names: string[];
+  // key: `${year}|${cellKey}` → names; filled cells override fixed assignments.
+  const all = new Map<string, { year: number; date: string; role: string; names: string[] }>();
+  for (const y of yearRows) {
+    let fixed: Map<string, string[]>;
     try {
-      const parsed = JSON.parse(row.names);
-      if (!Array.isArray(parsed)) continue;
-      names = parsed.map(String);
+      fixed = prepare(y.configYaml).cfg.fixed;
     } catch {
       continue;
     }
-    if (names.some((n) => n.trim() === target)) {
-      duties.push({
-        year: row.year,
-        date: row.date,
-        label: formatScheduleDate(row.date),
-        role: row.role,
-        names,
-      });
-      if (duties.length >= limit) break;
+    for (const [k, names] of fixed) {
+      const [date, role] = splitKey(k);
+      if (date >= todayYmd) all.set(`${y.year}|${k}`, { year: y.year, date, role, names });
     }
   }
-  return duties;
+  for (const row of rows) {
+    try {
+      const parsed = JSON.parse(row.names);
+      if (!Array.isArray(parsed)) continue;
+      all.set(`${row.year}|${cellKey(row.date, row.role)}`, {
+        year: row.year,
+        date: row.date,
+        role: row.role,
+        names: parsed.map(String),
+      });
+    } catch {
+      continue;
+    }
+  }
+
+  return [...all.values()]
+    .filter((d) => d.names.some((n) => n.trim() === target))
+    .sort((a, b) => cmp(a.date, b.date) || cmp(a.role, b.role))
+    .slice(0, limit)
+    .map((d) => ({ ...d, label: formatScheduleDate(d.date) }));
 }
+
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 export { scheduleChanges };
