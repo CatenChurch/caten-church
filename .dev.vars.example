@@ -15,5 +15,8 @@ LINE_CHANNEL_SECRET=
 FACEBOOK_APP_ID=
 FACEBOOK_APP_SECRET=
 
+# Optional: service account JSON key for syncing the schedule to Google Calendar (see README)
+# GOOGLE_SERVICE_ACCOUNT_JSON=
+
 # Localhost-only sign-in button for development without a provider. Never set in production.
 DEV_LOGIN=true

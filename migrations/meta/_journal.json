@@ -36,6 +36,13 @@
       "when": 1796962295745,
       "tag": "0004_albums",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797091693975,
+      "tag": "0005_schedule_calendar",
+      "breakpoints": true
     }
   ]
 }

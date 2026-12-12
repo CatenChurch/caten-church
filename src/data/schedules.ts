@@ -201,7 +201,7 @@ export async function loadRecentSchedule(
   return services.length ? { roles, services } : null;
 }
 
-async function loadPublicYear(
+export async function loadPublicYear(
   d1: D1Database,
   years: number[],
   year: number,
