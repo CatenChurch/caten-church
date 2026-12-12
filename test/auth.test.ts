@@ -59,6 +59,21 @@ describe('finding the member behind a sign-in', () => {
     expect(await identitiesOf(member.id)).toHaveLength(0);
   });
 
+  it('does not store an unverified email, so its owner later gets an account of their own', async () => {
+    const facebook = await signInWithIdentity(
+      env.DB,
+      google({ provider: 'facebook', providerUserId: 'fb-9', emailVerified: false }),
+    );
+    expect(facebook.outcome).toBe('created');
+    const [created] = await db().select().from(users).where(eq(users.id, facebook.userId));
+    expect(created!.email).toBeNull();
+
+    const owner = await signInWithIdentity(env.DB, google());
+    expect(owner.outcome).toBe('created');
+    expect(owner.userId).not.toBe(facebook.userId);
+    expect(await identitiesOf(facebook.userId)).toHaveLength(1);
+  });
+
   it('recognises a member who used Facebook on the old site by their Facebook id', async () => {
     const member = await importedMember(null);
     await db()
