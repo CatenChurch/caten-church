@@ -1,7 +1,9 @@
 // 排服事表網站的畫面。沒有用框架：一個 state、每次改動整頁重畫。
 import { dump as yamlDump, load as yamlLoad } from 'js-yaml';
+import readExcelFile from 'read-excel-file/browser';
 import writeXlsxFile from 'write-excel-file/browser';
 import { type Service, cellKey, label, serviceQuarter, splitNames } from '../../schedule/config';
+import { type Grid, type ImportDiff, diffImport, parseCsv } from './importer';
 import { fmtTime } from './time';
 import { yamlForYear } from './year';
 import {
@@ -159,6 +161,13 @@ const state = {
   }>,
   flash: '' as string,
   fatal: '' as string,
+  /** 匯入 Excel／CSV 的預覽；送出或取消後清掉 */
+  importing: null as null | {
+    name: string;
+    grids: Grid[];
+    clearBlanks: boolean;
+    diff: ImportDiff;
+  },
 };
 
 function setFlash(msg: string) {
@@ -496,6 +505,166 @@ async function exportXlsx() {
   download(`${state.year}服事表.xlsx`, blob, blob.type);
 }
 
+// ---------- 匯入 ----------
+async function readImportFile(file: File): Promise<Grid[]> {
+  if (/\.csv$/i.test(file.name) || file.type === 'text/csv') return [parseCsv(await file.text())];
+  const sheets = await readExcelFile(file);
+  return sheets.map((x) => x.data as Grid);
+}
+
+function pickImportFile() {
+  const input = h('input', {
+    type: 'file',
+    accept: '.xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  }) as HTMLInputElement;
+  input.addEventListener('change', async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const grids = await readImportFile(file);
+      state.importing = {
+        name: file.name,
+        grids,
+        clearBlanks: false,
+        diff: diffImport(grids, state.prep!, state.table),
+      };
+    } catch (e) {
+      alert(`讀不懂這個檔案：${(e as Error).message}`);
+      state.importing = null;
+    }
+    render();
+  });
+  input.click();
+}
+
+function rediffImport() {
+  const imp = state.importing!;
+  imp.diff = diffImport(imp.grids, state.prep!, state.table, { clearBlanks: imp.clearBlanks });
+}
+
+async function submitImport() {
+  const imp = state.importing!;
+  const { changes } = imp.diff;
+  if (!changes.length) return;
+  if (changes.length > 2000) return alert('一次最多匯入 2000 格，請分季匯入。');
+  try {
+    await api('PATCH', `/years/${state.year}/cells`, {
+      changes: changes.map((c) => ({ date: c.date, role: c.role, names: c.to, expect: c.from })),
+      summary: `匯入 ${changes.length} 格（${imp.name}）`.slice(0, 200),
+    });
+    state.importing = null;
+    await loadYear();
+    state.checkReport = null;
+    setFlash(`已匯入 ${changes.length} 格`);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 409) {
+      alert(`${e.message}\n\n已經重新載入，請再確認一次預覽。`);
+      await loadYear();
+      rediffImport();
+      render();
+    } else await failWrite(e);
+  }
+}
+
+function importPanel() {
+  const imp = state.importing;
+  if (!imp) return null;
+  const d = imp.diff;
+  const shown = d.changes.slice(0, 300);
+  const notes: Array<[string, string[]]> = [
+    ['設定檔指定的格子（灰色）不會被匯入蓋掉，要改請到「設定」', d.skippedFixed],
+    ['不是這一年的聚會日期，略過', d.unknownDates],
+    ['設定裡沒有這些崗位，略過', d.unknownRoles],
+    ['那天沒有這個崗位，略過', d.notACell],
+    ['不在任何崗位的人員名單裡（照樣寫入，請確認沒打錯）', d.unknownNames],
+  ];
+  return h(
+    'div',
+    { class: 'panel' },
+    h('h3', {}, `匯入預覽：${imp.name}`),
+    h(
+      'p',
+      { class: d.changes.length ? '' : 'muted' },
+      d.changes.length
+        ? `會改 ${d.changes.length} 格。確認後才會寫入，並記一筆變更紀錄。`
+        : '檔案裡的內容跟目前的服事表一樣，沒有要改的格子。',
+    ),
+    h(
+      'label',
+      {},
+      h('input', {
+        type: 'checkbox',
+        checked: imp.clearBlanks || undefined,
+        onchange: (e: Event) => {
+          imp.clearBlanks = (e.target as HTMLInputElement).checked;
+          rediffImport();
+          render();
+        },
+      }),
+      ' 檔案裡空白的格子也清空（預設不動）',
+    ),
+    notes
+      .filter(([, list]) => list.length)
+      .map(([title, list]) =>
+        h(
+          'p',
+          { class: 'warn' },
+          `${title}：${list.slice(0, 10).join('、')}${list.length > 10 ? ` 等 ${list.length} 項` : ''}`,
+        ),
+      ),
+    shown.length
+      ? h(
+          'div',
+          { class: 'table-wrap' },
+          h(
+            'table',
+            { class: 'list' },
+            h(
+              'tr',
+              {},
+              h('th', {}, '日期'),
+              h('th', {}, '崗位'),
+              h('th', {}, '原本'),
+              h('th', {}, '改成'),
+            ),
+            shown.map((c) =>
+              h(
+                'tr',
+                {},
+                h('td', { class: 'nowrap' }, label(c.date)),
+                h('td', { class: 'nowrap' }, c.role),
+                h('td', {}, c.from.join('、') || '空白'),
+                h('td', {}, c.to.join('、') || '空白'),
+              ),
+            ),
+          ),
+        )
+      : null,
+    d.changes.length > shown.length
+      ? h('p', { class: 'muted' }, `只列出前 ${shown.length} 格。`)
+      : null,
+    h(
+      'div',
+      { class: 'form-actions' },
+      h(
+        'button',
+        { class: 'primary', onclick: submitImport, disabled: !d.changes.length || undefined },
+        `寫入 ${d.changes.length} 格`,
+      ),
+      h(
+        'button',
+        {
+          onclick: () => {
+            state.importing = null;
+            render();
+          },
+        },
+        '取消',
+      ),
+    ),
+  );
+}
+
 // ---------- 排班 ----------
 function runWorker(
   model: LinearModel,
@@ -707,11 +876,13 @@ function viewTable() {
       h('span', { class: 'spacer' }),
       h('button', { class: 'ghost', onclick: () => exportCsv(q) }, `匯出 CSV（Q${q}）`),
       h('button', { class: 'ghost', onclick: () => exportXlsx() }, '匯出 Excel（全年）'),
+      h('button', { class: 'ghost', onclick: pickImportFile }, '匯入 Excel／CSV'),
     ),
+    importPanel(),
     h(
       'p',
       { class: 'muted' },
-      '點格子可以直接改，存檔後記在變更紀錄。灰色是設定檔指定的格子（例如領唱），要改請到「設定」。',
+      '點格子可以直接改，存檔後記在變更紀錄。灰色是設定檔指定的格子（例如領唱），要改請到「設定」。要整批改，可以先匯出 Excel，改好再匯入。',
     ),
     grid({ q, table: state.table, editable: true }),
     orphan.length
