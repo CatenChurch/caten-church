@@ -181,6 +181,28 @@ describe('service schedules integration', () => {
     expect(changes.some((c) => c.summary === '安排 1/3 司會')).toBe(true);
   });
 
+  it('shows an email-less admin by profile name in the changes log', async () => {
+    // e.g. a site admin who signed up with LINE and has no email on file
+    const admin = await createAdmin('牧師');
+    await db().update(schema.users).set({ email: null }).where(eq(schema.users.id, admin.id));
+    const cookie = await signInAs(admin.id);
+    const created = await apiReq(
+      'POST',
+      '/api/schedules/years',
+      { year: 2027, yaml: SAMPLE_YAML },
+      cookie,
+    );
+    expect(created.status).toBe(201);
+
+    const res = await apiReq('GET', '/api/schedules/years/2027/changes', undefined, cookie);
+    const changes = (await res.json()) as Array<{ who: string; at: string }>;
+    expect(changes[0]!.who).toBe('牧師');
+    expect(Number.isNaN(Date.parse(changes[0]!.at))).toBe(false);
+
+    const yearRes = await apiReq('GET', '/api/schedules/years/2027', undefined, cookie);
+    expect(((await yearRes.json()) as { updatedBy: string }).updatedBy).toBe('牧師');
+  });
+
   it('edits settings section by section with forms, and keeps YAML in step', async () => {
     const admin = await createAdmin('pastor');
     const adminCookie = await signInAs(admin.id);

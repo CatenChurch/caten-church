@@ -2,6 +2,7 @@
 import { dump as yamlDump, load as yamlLoad } from 'js-yaml';
 import writeXlsxFile from 'write-excel-file/browser';
 import { type Service, cellKey, label, serviceQuarter, splitNames } from '../../schedule/config';
+import { fmtTime } from './time';
 import {
   type EventRow,
   type ExtraServiceRow,
@@ -86,8 +87,6 @@ async function api<T>(method: string, path: string, body?: unknown): Promise<T> 
 
 const sameNames = (a: string[] = [], b: string[] = []) =>
   a.length === b.length && a.every((x, i) => x === b[i]);
-const fmtTime = (s: string) =>
-  s ? new Date(s.replace(' ', 'T') + 'Z').toLocaleString('zh-TW', { hour12: false }) : '';
 const ROLE_NAME = { admin: '管理員', scheduler: '排班者' } as const;
 
 // ---------- 狀態 ----------
