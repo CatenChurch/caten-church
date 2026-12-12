@@ -240,6 +240,22 @@ describe('service schedules integration', () => {
     expect(saved.status).toBe(200);
   });
 
+  it('shows fixed assignments from the config on the public page and in my duties', async () => {
+    const admin = await createAdmin('pastor');
+    const cookie = await signInAs(admin.id);
+    const leader = await createUser('領唱者');
+    const yaml = `${SAMPLE_YAML}fixed:\n  1/3: {司琴: 領唱者}\n`;
+    const created = await apiReq('POST', '/api/schedules/years', { year: 2027, yaml }, cookie);
+    expect(created.status).toBe(201);
+
+    const pub = await (await get('/schedules?year=2027&q=1')).text();
+    expect(pub).toContain('領唱者');
+
+    const duties = await (await get('/account/schedules', await signInAs(leader.id))).text();
+    expect(duties).toContain('司琴');
+    expect(duties).toContain('1/3');
+  });
+
   it('edits settings section by section with forms, and keeps YAML in step', async () => {
     const admin = await createAdmin('pastor');
     const adminCookie = await signInAs(admin.id);
