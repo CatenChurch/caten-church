@@ -115,13 +115,21 @@ export interface PublicScheduleData {
     date: string;
     label: string;
     name: string;
+    /** 行事曆（節期）與特別聚會的標籤 */
+    tags: string[];
+    /** 特別聚會（不是主日） */
+    extra: boolean;
     quarter: number;
     cells: Record<string, string[]>;
   }>;
   updatedAt: string;
 }
 
-/** Loads the public-facing service schedule for the selected (or default) year. */
+/**
+ * Loads the public-facing service schedule for the selected (or default) year.
+ * Default: the first year from this year on that still has an upcoming Sunday with someone
+ * assigned. So a year created only for its year-end prayer meeting doesn't hide next year.
+ */
 export async function loadPublicSchedule(
   d1: D1Database,
   requestedYear?: number,
@@ -135,11 +143,29 @@ export async function loadPublicSchedule(
   if (yearRows.length === 0) return null;
 
   const years = yearRows.map((r) => r.year);
-  const currentYear = Number(taipeiTodayYmd(now).slice(0, 4));
-  const year =
-    (requestedYear && years.includes(requestedYear) ? requestedYear : undefined) ??
-    (years.includes(currentYear) ? currentYear : years[0]!);
+  if (requestedYear && years.includes(requestedYear))
+    return loadPublicYear(d1, years, requestedYear);
 
+  const today = taipeiTodayYmd(now);
+  const currentYear = Number(today.slice(0, 4));
+  for (const y of [...years].reverse().filter((y) => y >= currentYear)) {
+    const data = await loadPublicYear(d1, years, y);
+    if (
+      data?.services.some(
+        (svc) => !svc.extra && svc.date >= today && Object.keys(svc.cells).length > 0,
+      )
+    )
+      return data;
+  }
+  return loadPublicYear(d1, years, years.includes(currentYear) ? currentYear : years[0]!);
+}
+
+async function loadPublicYear(
+  d1: D1Database,
+  years: number[],
+  year: number,
+): Promise<PublicScheduleData | null> {
+  const db = drizzle(d1);
   const [yearRow] = await db
     .select({
       year: scheduleYears.year,
@@ -192,6 +218,8 @@ export async function loadPublicSchedule(
         date: s.date,
         label: formatScheduleDate(s.date),
         name: s.name,
+        tags: s.tags.filter((t) => t && t !== s.name),
+        extra: s.extra,
         quarter: serviceQuarter(s),
         cells,
       };
@@ -215,6 +243,8 @@ export async function loadPublicSchedule(
       date,
       label: formatScheduleDate(date),
       name: '',
+      tags: [],
+      extra: new Date(`${date}T00:00:00Z`).getUTCDay() !== 0,
       quarter: Math.floor((month - 1) / 3) + 1,
       cells,
     };

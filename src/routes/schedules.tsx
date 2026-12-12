@@ -30,6 +30,10 @@ schedules.get('/', async (c) => {
         : 1;
 
   const upcoming = data?.services.find((svc) => svc.date >= today) ?? null;
+  const badges = (svc: { name: string; tags: string[] }) => [
+    ...(svc.name ? [svc.name] : []),
+    ...svc.tags,
+  ];
   const rows = data?.services.filter((svc) => svc.quarter === quarter) ?? [];
 
   return c.html(
@@ -104,8 +108,8 @@ schedules.get('/', async (c) => {
                   <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2 mb-2">
                     <h2 class="h5 mb-0">
                       <i class="bi bi-calendar-event me-2 text-primary"></i>
-                      近期主日：{upcoming.label}
-                      {upcoming.name ? `（${upcoming.name}）` : ''}
+                      {upcoming.extra ? '近期聚會' : '近期主日'}：{upcoming.label}
+                      {badges(upcoming).length ? `（${badges(upcoming).join('、')}）` : ''}
                     </h2>
                     <span class="badge text-bg-light">第 {upcoming.quarter} 季</span>
                   </div>
@@ -149,9 +153,9 @@ schedules.get('/', async (c) => {
                       <tr class={svc.date === upcoming?.date ? 'table-warning' : undefined}>
                         <th scope="row" class="text-nowrap">
                           {svc.label}
-                          {svc.name && (
-                            <span class="badge text-bg-secondary ms-1 fw-normal">{svc.name}</span>
-                          )}
+                          {badges(svc).map((b) => (
+                            <span class="badge text-bg-secondary ms-1 fw-normal">{b}</span>
+                          ))}
                         </th>
                         {data.roles.map((role) => (
                           <td class="text-nowrap">{svc.cells[role]?.join('、') || ''}</td>

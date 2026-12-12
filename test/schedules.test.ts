@@ -2,6 +2,8 @@ import { eq } from 'drizzle-orm';
 import { exports } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import * as schema from '../src/db/schema';
+import { env } from 'cloudflare:test';
+import { loadPublicSchedule } from '../src/data/schedules';
 import { BASE, createUser, db, get, signInAs } from './helpers';
 
 const SAMPLE_YAML = `year: 2027
@@ -254,6 +256,44 @@ describe('service schedules integration', () => {
     const duties = await (await get('/account/schedules', await signInAs(leader.id))).text();
     expect(duties).toContain('司琴');
     expect(duties).toContain('1/3');
+  });
+
+  it('opens the year that still has Sundays to serve, and shows events and special services', async () => {
+    const admin = await createAdmin('pastor');
+    const cookie = await signInAs(admin.id);
+    const y2027 = `${SAMPLE_YAML}events:\n  1/3: 新年主日\n`;
+    expect(
+      (await apiReq('POST', '/api/schedules/years', { year: 2027, yaml: y2027 }, cookie)).status,
+    ).toBe(201);
+    // 2026 只為了放年末禱告會
+    const y2026 = `${SAMPLE_YAML.replace('year: 2027', 'year: 2026')}extra_services:\n  - {date: 12/31, name: 年末禱告會, roles: [司琴]}\n`;
+    expect(
+      (await apiReq('POST', '/api/schedules/years', { year: 2026, yaml: y2026 }, cookie)).status,
+    ).toBe(201);
+    for (const [year, date, role, name] of [
+      [2027, '2027-01-03', '司會', '王小明'],
+      [2026, '2026-12-31', '司琴', '陳大文'],
+    ] as const) {
+      const res = await apiReq(
+        'PATCH',
+        `/api/schedules/years/${year}/cells`,
+        { changes: [{ date, role, names: [name], expect: [] }], summary: 'test' },
+        cookie,
+      );
+      expect(res.status).toBe(200);
+    }
+
+    const dec = new Date('2026-12-12T04:00:00Z');
+    const def = await loadPublicSchedule(env.DB, undefined, dec);
+    expect(def?.year).toBe(2027);
+    expect(def?.services.find((s) => s.date === '2027-01-03')?.tags).toEqual(['新年主日']);
+
+    const y26 = await loadPublicSchedule(env.DB, 2026, dec);
+    const nye = y26?.services.find((s) => s.date === '2026-12-31');
+    expect(nye).toMatchObject({ name: '年末禱告會', extra: true, cells: { 司琴: ['陳大文'] } });
+
+    const html = await (await get('/schedules?year=2027&q=1')).text();
+    expect(html).toContain('新年主日');
   });
 
   it('edits settings section by section with forms, and keeps YAML in step', async () => {
