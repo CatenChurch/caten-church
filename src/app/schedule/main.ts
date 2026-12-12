@@ -3,6 +3,7 @@ import { dump as yamlDump, load as yamlLoad } from 'js-yaml';
 import writeXlsxFile from 'write-excel-file/browser';
 import { type Service, cellKey, label, serviceQuarter, splitNames } from '../../schedule/config';
 import { fmtTime } from './time';
+import { yamlForYear } from './year';
 import {
   type EventRow,
   type ExtraServiceRow,
@@ -1622,12 +1623,21 @@ function prettyDetail(c: { action: string; detail: string }) {
   }
 }
 
+/** 建立年度時預設的年份：明年；明年已經有了就用今年（例如年底補排今年的年末禱告會）；都有了就接在最後一年後面。 */
+function defaultNewYear() {
+  const have = new Set(state.years.map((y) => y.year));
+  const thisYear = new Date().getFullYear();
+  if (!have.has(thisYear + 1)) return thisYear + 1;
+  if (!have.has(thisYear)) return thisYear;
+  return Math.max(...have) + 1;
+}
+
 function viewNewYear() {
   const year = h('input', {
     id: 'new-year-input',
     class: 'field-year',
     type: 'number',
-    value: new Date().getFullYear() + 1,
+    value: defaultNewYear(),
   }) as HTMLInputElement;
   const ta = h('textarea', {
     id: 'new-year-yaml',
@@ -1659,6 +1669,18 @@ function viewNewYear() {
               { class: 'muted' },
               '貼上包含人員、崗位、規則與聚會日期的 YAML 設定檔，建立後就能開始排班與編輯。',
             ),
+            state.data?.yaml
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    onclick: () => {
+                      ta.value = yamlForYear(state.data!.yaml, Number(year.value));
+                    },
+                  },
+                  `複製 ${state.year} 年的設定`,
+                )
+              : null,
             ta,
           ),
           h(
@@ -1691,7 +1713,11 @@ const VIEWS: Array<[string, string, () => Child]> = [
   ['config', '設定', viewConfig],
   ['changes', '變更紀錄', viewChanges],
   ['members', '成員', viewMembers],
+  ['newyear', '＋ 新年度', viewNewYear],
 ];
+
+/** 只有管理員看得到的分頁 */
+const ADMIN_VIEWS = new Set(['members', 'newyear']);
 
 async function go(view: string) {
   state.view = view;
@@ -1741,7 +1767,7 @@ function render() {
     return;
   }
   if (!state.me) return;
-  const views = VIEWS.filter(([k]) => k !== 'members' || state.me!.role === 'admin');
+  const views = VIEWS.filter(([k]) => !ADMIN_VIEWS.has(k) || state.me!.role === 'admin');
   root.append(
     h(
       'header',
@@ -1822,7 +1848,7 @@ function render() {
   );
   if (state.flash) root.append(h('p', { class: 'flash' }, state.flash));
   const v = views.find(([k]) => k === state.view) ?? views[0];
-  if (!state.prep && v[0] !== 'config' && v[0] !== 'changes') {
+  if (!state.prep && !['config', 'changes', 'newyear'].includes(v[0])) {
     root.append(h('p', { class: 'bad' }, `設定檔有問題，先到「設定」修好：${state.prepError}`));
     return;
   }

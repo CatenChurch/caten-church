@@ -203,6 +203,43 @@ describe('service schedules integration', () => {
     expect(((await yearRes.json()) as { updatedBy: string }).updatedBy).toBe('牧師');
   });
 
+  it('lets an admin add an earlier year after a later one exists', async () => {
+    const admin = await createAdmin('pastor');
+    const cookie = await signInAs(admin.id);
+    const y2027 = await apiReq(
+      'POST',
+      '/api/schedules/years',
+      { year: 2027, yaml: SAMPLE_YAML },
+      cookie,
+    );
+    expect(y2027.status).toBe(201);
+    const y2026 = await apiReq(
+      'POST',
+      '/api/schedules/years',
+      { year: 2026, yaml: SAMPLE_YAML.replace('year: 2027', 'year: 2026') },
+      cookie,
+    );
+    expect(y2026.status).toBe(201);
+
+    const years = (await (
+      await apiReq('GET', '/api/schedules/years', undefined, cookie)
+    ).json()) as Array<{
+      year: number;
+    }>;
+    expect(years.map((y) => y.year)).toEqual([2027, 2026]);
+
+    const saved = await apiReq(
+      'PATCH',
+      '/api/schedules/years/2026/cells',
+      {
+        changes: [{ date: '2026-12-27', role: '司會', names: ['王小明'], expect: [] }],
+        summary: '安排 12/27 司會',
+      },
+      cookie,
+    );
+    expect(saved.status).toBe(200);
+  });
+
   it('edits settings section by section with forms, and keeps YAML in step', async () => {
     const admin = await createAdmin('pastor');
     const adminCookie = await signInAs(admin.id);
