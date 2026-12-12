@@ -2,7 +2,13 @@ import { asc, desc, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
-import type { AppContext, AppEnv } from '../app';
+import { getSettings, type AppContext, type AppEnv } from '../app';
+import {
+  calendarClientFromEnv,
+  calendarSettings,
+  calendarStatus,
+  syncScheduleCalendar,
+} from '../data/schedule-calendar';
 import {
   displayActors,
   resolveScheduleActor,
@@ -90,6 +96,24 @@ async function loadForm(c: AppContext, year: number) {
   return { row: y, form: y.normalizedAt ? await readForm(c.env.DB, year) : null };
 }
 
+/** 同步一年的服事表到 Google 行事曆；沒設定就回 null。 */
+async function syncCalendar(c: AppContext, year: number) {
+  const s = await getSettings(c);
+  const client = calendarClientFromEnv(c.env, s);
+  if (!client) return null;
+  return syncScheduleCalendar(c.env.DB, year, client, calendarSettings(s));
+}
+
+/** 存檔後在背景同步，不擋住回應；失敗會記在同步狀態裡。 */
+function queueCalendarSync(c: AppContext, year: number) {
+  const job = syncCalendar(c, year).catch((e) => console.error('calendar sync', e));
+  try {
+    c.executionCtx.waitUntil(job);
+  } catch {
+    // 沒有 ExecutionContext（例如某些測試）就讓它自己跑完
+  }
+}
+
 async function saveOrConflict(
   c: AppContext,
   form: FormConfig,
@@ -100,6 +124,7 @@ async function saveOrConflict(
 ) {
   const ok = await saveForm(c.env.DB, form, yaml, who, version, summary);
   if (!ok) throw new ApiError(409, '設定在你編輯的時候被別人改過了，請重新載入再改');
+  queueCalendarSync(c, form.year);
   return version + 1;
 }
 
@@ -439,7 +464,27 @@ schedulesApi.patch('/years/:year/cells', async (c) => {
     ),
   );
   await c.env.DB.batch(stmts);
+  queueCalendarSync(c, year);
   return c.json({ ok: true, written: b.changes.length });
+});
+
+/** 行事曆同步狀態，以及「立即同步」（排班者和管理員都可以）。 */
+schedulesApi.get('/years/:year/calendar', async (c) => {
+  await requireActor(c);
+  const year = parseYear(c.req.param('year'));
+  const enabled = calendarClientFromEnv(c.env, await getSettings(c)) !== null;
+  return c.json(await calendarStatus(c.env.DB, year, enabled));
+});
+
+schedulesApi.post('/years/:year/calendar/sync', async (c) => {
+  await requireActor(c);
+  const year = parseYear(c.req.param('year'));
+  await getYearRow(c.env.DB, year).then((y) => {
+    if (!y) throw new ApiError(404, `沒有 ${year} 年的資料`);
+  });
+  const r = await syncCalendar(c, year);
+  if (!r) throw new ApiError(400, '還沒設定要同步的 Google 行事曆');
+  return c.json(await calendarStatus(c.env.DB, year, true));
 });
 
 schedulesApi.get('/years/:year/changes', async (c) => {

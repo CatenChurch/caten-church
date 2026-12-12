@@ -46,6 +46,7 @@ pnpm format
 - [x] 每月 25 號寄下月壽星名單給管理員（Cloudflare Email Sending 原生 `send_email` binding；Workers Free 方案需將每位管理員信箱加入 Cloudflare 已驗證目的地）
 - [x] 後台：會友（搜尋、檢視、編輯、匯出 CSV、設為管理員、合併重複帳號）、週報管理（PDF 上傳到 R2，上限 10 MB）、站台設定（含修改紀錄與 logo、favicon、頁首背景圖上傳）
 - [x] 主日服事表與排班工作台（2026-12-07 併入主站，取代獨立 `serve.caten-church.org`）：公開服事表 `/schedules`、會員中心「我的服事」`/account/schedules`、排班工作台 `/schedules/manage` 與 RESTful API `/api/schedules/*`（瀏覽器 Web Worker 跑 HiGHS 排班，共用主站 Google／LINE 登入）
+- [x] 服事表同步到教會的 Google 行事曆（服務帳戶；存檔後背景同步，工作台可立即同步，見下方設定步驟）
 - [x] 排班設定改成分區表單（不能服事、行事曆、指定格子、規則、群組、崗位、特別聚會），存在 `schedule_*` 資料表；排班者可以改不能服事／行事曆／指定格子，任何成員可以用中文提出規則（待處理），YAML 改為自動產生、保留在「進階」匯出入
 - [ ] 相簿 `/albums`（PR 審核中）：只列出 Google 相簿的分享連結並自動抓封面，照片仍放在 Google 相簿。後台 `/admin/albums` 會在活動滿一個月時提醒到 Google 相簿關閉「協作」，關閉後按「已鎖定」記錄。Google 已停止開放相簿分享 API，所以關閉協作只能手動做
 - [x] `sitemap.xml`、`robots.txt`、Google Search Console 驗證網址
@@ -98,6 +99,17 @@ pnpm run deploy
 - `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`：callback 是 `https://<網域>/auth/google/callback`
 - `LINE_CHANNEL_ID`、`LINE_CHANNEL_SECRET`：callback 是 `https://<網域>/auth/line/callback`
 - `FACEBOOK_APP_ID`、`FACEBOOK_APP_SECRET`：要用舊站同一個 Facebook app，舊會友才對得回帳號
+
+### 服事表同步 Google 行事曆（選用）
+
+排班存檔後，自動把每場有人服事的聚會（主日、特別聚會）寫進教會的一份 Google 行事曆，內文列出各崗位的人。沒設定就不會同步。
+
+1. 用教會帳號在 Google 行事曆新增一份行事曆（例如「茄典服事表」），要公開或只分享給同工都在 Google 行事曆設定。
+2. Google Cloud console → 啟用 Google Calendar API → IAM 與管理 → 服務帳戶 → 建立服務帳戶 → 金鑰 → 新增 JSON 金鑰。
+3. 回到那份行事曆的「設定和共用」→「與特定使用者共用」→ 加入服務帳戶的 email，權限選「變更活動」。
+4. `pnpm exec wrangler secret put GOOGLE_SERVICE_ACCOUNT_JSON`，貼上整份 JSON 金鑰。
+5. 後台 → 站台設定 →「服事表同步 Google 行事曆」填入行事曆 ID（行事曆設定 →「整合行事曆」），可以順便改主日和特別聚會的時間。
+6. 工作台「服事表」頁按「立即同步」做第一次同步。之後每次存格子或設定都會在背景同步；一次最多同步 20 場，沒做完的會在下次存檔或按「立即同步」時接著做。只同步一週前以後的聚會。
 
 寄信改用 Cloudflare Email Sending（`wrangler email sending enable caten-church.org` 與 `wrangler.jsonc` 的 `send_email` binding），不需額外金鑰；Workers Free 方案下，新增管理員時需一併將其信箱加入 Cloudflare Email Routing 目的地地址並完成驗證。
 

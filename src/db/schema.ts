@@ -322,3 +322,27 @@ export const scheduleChanges = sqliteTable(
   },
   (t) => [index('schedule_changes_year').on(t.year, t.id)],
 );
+
+/** 服事表同步到 Google 行事曆：每場聚會對應的活動，`hash` 沒變就不再呼叫 API。 */
+export const scheduleCalendarEvents = sqliteTable(
+  'schedule_calendar_events',
+  {
+    year: yearRef(),
+    date: text('date').notNull(),
+    eventId: text('event_id').notNull(),
+    hash: text('hash').notNull(),
+    syncedAt: text('synced_at').notNull().default(now),
+  },
+  (t) => [primaryKey({ columns: [t.year, t.date] })],
+);
+
+/** 每一年最後一次同步的結果，工作台顯示用。 */
+export const scheduleCalendarSync = sqliteTable('schedule_calendar_sync', {
+  year: yearRef().primaryKey(),
+  syncedAt: text('synced_at').notNull().default(now),
+  /** 例如「新增 3、更新 1、刪除 0」 */
+  summary: text('summary').notNull(),
+  /** 這次沒做完的筆數（每次最多呼叫 40 次 API） */
+  pending: integer('pending').notNull().default(0),
+  error: text('error'),
+});

@@ -13,6 +13,8 @@ interface OptionalEnv {
   MAIL_FROM?: string;
   /** Public address used in links inside emails (set in wrangler.jsonc). */
   SITE_URL?: string;
+  /** Service account JSON key that may edit the schedule calendar (see README). */
+  GOOGLE_SERVICE_ACCOUNT_JSON?: string;
   /** `true` enables the localhost-only development sign-in. Never set in production. */
   DEV_LOGIN?: string;
 }
