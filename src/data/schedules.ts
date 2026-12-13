@@ -17,6 +17,7 @@ import {
   type Service,
 } from '../schedule/config';
 import { prepare, type Prepared } from '../schedule/pipeline';
+import { logChange } from './schedule-changes';
 
 export type ScheduleRole = 'admin' | 'scheduler';
 
@@ -99,6 +100,47 @@ export async function resolveScheduleActor(
     role: row.role,
     isSiteAdmin: false,
   };
+}
+
+export async function listScheduleMembers(d1: D1Database) {
+  return drizzle(d1)
+    .select({
+      email: scheduleMembers.email,
+      name: scheduleMembers.name,
+      role: scheduleMembers.role,
+      invited_by: scheduleMembers.invitedBy,
+      created_at: scheduleMembers.createdAt,
+    })
+    .from(scheduleMembers)
+    .orderBy(asc(scheduleMembers.role), asc(scheduleMembers.email));
+}
+
+/** 邀請或改角色（email 已經正規化成小寫），並記修改紀錄。 */
+export async function inviteScheduleMember(
+  d1: D1Database,
+  m: { email: string; name: string; role: ScheduleRole },
+  who: string,
+) {
+  await d1.batch([
+    d1
+      .prepare(
+        'INSERT INTO schedule_members (email, name, role, invited_by) VALUES (?, ?, ?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name, role = excluded.role',
+      )
+      .bind(m.email, m.name.slice(0, 40), m.role, who),
+    logChange(d1, {
+      year: null,
+      who,
+      action: 'member',
+      summary: `邀請 ${m.email}（${m.role === 'admin' ? '管理員' : '排班者'}）`,
+    }),
+  ]);
+}
+
+export async function removeScheduleMember(d1: D1Database, email: string, who: string) {
+  await d1.batch([
+    d1.prepare('DELETE FROM schedule_members WHERE email = ?').bind(email),
+    logChange(d1, { year: null, who, action: 'member', summary: `移除 ${email}` }),
+  ]);
 }
 
 /** Today's `YYYY-MM-DD` in Asia/Taipei (UTC+8). */

@@ -3,7 +3,8 @@ import { asc, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { scheduleCells } from '../db/schema';
 import type { FixedRow } from '../schedule/normalize';
-import type { SheetCell } from '../schedule/sheet';
+import { type SheetCell, fixedOf } from '../schedule/sheet';
+import { ALWAYS, type Guard, logChange } from './schedule-changes';
 
 export interface StoredCell extends SheetCell {
   updatedAt: string;
@@ -48,7 +49,7 @@ export function replaceFixed(
   year: number,
   rows: FixedRow[],
   who: string,
-  guard: { sql: string; args: unknown[] } = { sql: '1', args: [] },
+  guard: Guard = ALWAYS,
 ): D1PreparedStatement[] {
   const stmts = [
     d1
@@ -72,4 +73,117 @@ export function replaceFixed(
     );
   }
   return stmts;
+}
+
+export interface CellChange {
+  date: string;
+  role: string;
+  names: string[];
+  /** 畫面上看到的舊值；跟現在不一樣代表有人同時改過 */
+  expect: string[];
+}
+
+export type WriteCellsResult =
+  | { ok: true; written: number }
+  | { ok: false; locked: { date: string; role: string } }
+  | {
+      ok: false;
+      conflicts: Array<{ date: string; role: string; now: string[]; expect: string[] }>;
+    };
+
+const sameNames = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((x, i) => x === b[i]);
+
+/**
+ * 改服事表的格子（人手改、匯入、排班寫回），並記一筆修改紀錄。
+ * 指定格子不能從這裡改；有任何一格跟 `expect` 不一樣就整批不寫。
+ */
+export async function writeCells(
+  d1: D1Database,
+  year: number,
+  changes: CellChange[],
+  who: string,
+  log: { action: 'cells' | 'solve'; summary: string; detail?: string },
+): Promise<WriteCellsResult> {
+  const current = await readCells(d1, year);
+  const now = new Map(current.map((r) => [`${r.date}|${r.role}`, r]));
+  const hit = changes.find((ch) => now.get(`${ch.date}|${ch.role}`)?.locked);
+  if (hit) return { ok: false, locked: { date: hit.date, role: hit.role } };
+  const conflicts = changes
+    .map((ch) => ({ ...ch, now: now.get(`${ch.date}|${ch.role}`)?.names ?? [] }))
+    .filter((ch) => !sameNames(ch.now, ch.expect))
+    .map(({ date, role, now: n, expect }) => ({ date, role, now: n, expect }));
+  if (conflicts.length) return { ok: false, conflicts };
+
+  const nowIso = new Date().toISOString();
+  const stmts = changes.map((ch) =>
+    ch.names.length
+      ? d1
+          .prepare(
+            'INSERT INTO schedule_cells (year, date, role, names, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (year, date, role) DO UPDATE SET names = excluded.names, updated_at = excluded.updated_at, updated_by = excluded.updated_by WHERE schedule_cells.locked = 0',
+          )
+          .bind(year, ch.date, ch.role, JSON.stringify(ch.names.map((x) => x.trim())), nowIso, who)
+      : d1
+          .prepare(
+            'DELETE FROM schedule_cells WHERE year = ? AND date = ? AND role = ? AND locked = 0',
+          )
+          .bind(year, ch.date, ch.role),
+  );
+  const detail =
+    log.detail ??
+    JSON.stringify(
+      changes.map((ch) => ({ date: ch.date, role: ch.role, from: ch.expect, to: ch.names })),
+    );
+  stmts.push(
+    logChange(d1, {
+      year,
+      who,
+      action: log.action,
+      summary: log.summary || `改了 ${changes.length} 格`,
+      detail,
+    }),
+  );
+  await d1.batch(stmts);
+  return { ok: true, written: changes.length };
+}
+
+/**
+ * 換掉一年的指定格子，並記一筆修改紀錄。`expect` 是畫面載入時的指定格子；
+ * 跟現在不一樣代表有人同時改過，什麼都不寫，回傳 conflict。
+ */
+export async function saveFixed(
+  d1: D1Database,
+  year: number,
+  items: FixedRow[],
+  expect: FixedRow[],
+  who: string,
+  summary = '',
+): Promise<{ ok: true; written: number } | { ok: false; conflict: true }> {
+  const key = (r: FixedRow) => `${r.date}|${r.role}|${JSON.stringify(r.names)}`;
+  const sameSet = (a: FixedRow[], b: FixedRow[]) =>
+    a.length === b.length && a.map(key).sort().join('\n') === b.map(key).sort().join('\n');
+  const now = fixedOf(await readCells(d1, year));
+  if (!sameSet(now, expect)) return { ok: false, conflict: true };
+
+  const before = new Map(now.map((r) => [`${r.date}|${r.role}`, r.names]));
+  const after = new Map(items.map((r) => [`${r.date}|${r.role}`, r.names]));
+  const diff = [...new Set([...before.keys(), ...after.keys()])]
+    .map((k) => {
+      const [date, role] = k.split('|') as [string, string];
+      return { date, role, from: before.get(k) ?? [], to: after.get(k) ?? [] };
+    })
+    .filter((d) => !sameNames(d.from, d.to));
+  if (!diff.length) return { ok: true, written: 0 };
+
+  await d1.batch([
+    ...replaceFixed(d1, year, items, who),
+    logChange(d1, {
+      year,
+      who,
+      action: 'cells',
+      summary: summary || `修改指定格子 ${diff.length} 格`,
+      detail: JSON.stringify(diff),
+    }),
+  ]);
+  return { ok: true, written: diff.length };
 }

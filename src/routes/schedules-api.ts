@@ -1,5 +1,3 @@
-import { asc, desc, eq } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { getSettings, type AppContext, type AppEnv } from '../app';
@@ -11,13 +9,23 @@ import {
 } from '../data/schedule-calendar';
 import {
   displayActors,
+  inviteScheduleMember,
+  listScheduleMembers,
+  removeScheduleMember,
   resolveScheduleActor,
   type ScheduleActor,
   type ScheduleRole,
 } from '../data/schedules';
-import { scheduleCells, scheduleChanges, scheduleMembers, scheduleYears } from '../db/schema';
-import { ensureNormalized, getYearRow, readForm, saveForm } from '../data/schedule-config';
-import { readCells, replaceFixed } from '../data/schedule-sheet';
+import { listChanges } from '../data/schedule-changes';
+import {
+  createYear,
+  ensureNormalized,
+  getYearRow,
+  listYears,
+  readForm,
+  saveForm,
+} from '../data/schedule-config';
+import { readCells, replaceFixed, saveFixed, writeCells } from '../data/schedule-sheet';
 import { label, loadYaml } from '../schedule/config';
 import {
   type FixedRow,
@@ -153,16 +161,7 @@ schedulesApi.get('/me', async (c) => {
 
 schedulesApi.get('/years', async (c) => {
   await requireActor(c);
-  const rows = await drizzle(c.env.DB)
-    .select({
-      year: scheduleYears.year,
-      version: scheduleYears.version,
-      updated_at: scheduleYears.updatedAt,
-      updated_by: scheduleYears.updatedBy,
-    })
-    .from(scheduleYears)
-    .orderBy(desc(scheduleYears.year));
-  return c.json(rows);
+  return c.json(await listYears(c.env.DB));
 });
 
 schedulesApi.post('/years', async (c) => {
@@ -184,28 +183,8 @@ schedulesApi.post('/years', async (c) => {
     throw new ApiError(400, `設定檔有問題：${(e as Error).message}`);
   }
 
-  const db = drizzle(c.env.DB);
-  const [exists] = await db
-    .select({ year: scheduleYears.year })
-    .from(scheduleYears)
-    .where(eq(scheduleYears.year, year))
-    .limit(1);
-  if (exists) throw new ApiError(409, `${year} 年已經有了`);
-
-  await c.env.DB.batch([
-    c.env.DB.prepare(
-      'INSERT INTO schedule_years (year, config_yaml, updated_by) VALUES (?, ?, ?)',
-    ).bind(year, b.yaml, actor.email),
-    c.env.DB.prepare(
-      "INSERT INTO schedule_changes (year, who, action, summary) VALUES (?, ?, 'config', ?)",
-    ).bind(year, actor.email, `建立 ${year} 年`),
-  ]);
-  await ensureNormalized(c.env.DB, {
-    year,
-    configYaml: b.yaml,
-    version: 1,
-    normalizedAt: null,
-  });
+  if (!(await createYear(c.env.DB, year, b.yaml, actor.email)))
+    throw new ApiError(409, `${year} 年已經有了`);
   return c.json({ ok: true }, 201);
 });
 
@@ -350,12 +329,7 @@ schedulesApi.post('/years/:year/rules', async (c) => {
 schedulesApi.patch('/years/:year/cells', async (c) => {
   const actor = await requireActor(c);
   const year = parseYear(c.req.param('year'));
-  const db = drizzle(c.env.DB);
-  const [y] = await db
-    .select({ year: scheduleYears.year, configYaml: scheduleYears.configYaml })
-    .from(scheduleYears)
-    .where(eq(scheduleYears.year, year))
-    .limit(1);
+  const y = await getYearRow(c.env.DB, year);
   if (!y) throw new ApiError(404, `沒有 ${year} 年的資料`);
 
   const b = await readJson<{
@@ -394,75 +368,25 @@ schedulesApi.patch('/years/:year/cells', async (c) => {
     }
   }
 
-  const currentRows = await readCells(c.env.DB, year);
-  const nowMap = new Map(currentRows.map((r) => [`${r.date}|${r.role}`, r.names]));
-  const locked = new Set(currentRows.filter((r) => r.locked).map((r) => `${r.date}|${r.role}`));
-  const hitLocked = b.changes.find((ch) => locked.has(`${ch.date}|${ch.role}`));
-  if (hitLocked) {
+  const res = await writeCells(c.env.DB, year, b.changes, actor.email, {
+    action: b.action === 'solve' ? 'solve' : 'cells',
+    summary: String(b.summary ?? '').slice(0, 200),
+    detail: b.action === 'solve' && b.report ? b.report.slice(0, 200_000) : undefined,
+  });
+  if ('locked' in res) {
     throw new ApiError(
       400,
-      `${label(hitLocked.date)} ${hitLocked.role} 是指定格子，請到「設定 → 指定格子」改`,
+      `${label(res.locked.date)} ${res.locked.role} 是指定格子，請到「設定 → 指定格子」改`,
     );
   }
-  const same = (a: string[], bArr: string[]) =>
-    a.length === bArr.length && a.every((x, i) => x === bArr[i]);
-  const conflicts = b.changes
-    .filter((ch) => !same(nowMap.get(`${ch.date}|${ch.role}`) ?? [], ch.expect))
-    .map((ch) => ({
-      date: ch.date,
-      role: ch.role,
-      now: nowMap.get(`${ch.date}|${ch.role}`) ?? [],
-      expect: ch.expect,
-    }));
-  if (conflicts.length) {
+  if ('conflicts' in res) {
     throw new ApiError(
       409,
-      `有 ${conflicts.length} 格在你排班或編輯的時候被別人改過了，沒有寫入。請重新載入再試。`,
-      { conflicts },
+      `有 ${res.conflicts.length} 格在你排班或編輯的時候被別人改過了，沒有寫入。請重新載入再試。`,
+      { conflicts: res.conflicts },
     );
   }
-
-  const nowIso = new Date().toISOString();
-  const stmts = b.changes.map((ch) =>
-    ch.names.length
-      ? c.env.DB.prepare(
-          'INSERT INTO schedule_cells (year, date, role, names, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (year, date, role) DO UPDATE SET names = excluded.names, updated_at = excluded.updated_at, updated_by = excluded.updated_by WHERE schedule_cells.locked = 0',
-        ).bind(
-          year,
-          ch.date,
-          ch.role,
-          JSON.stringify(ch.names.map((x) => x.trim())),
-          nowIso,
-          actor.email,
-        )
-      : c.env.DB.prepare(
-          'DELETE FROM schedule_cells WHERE year = ? AND date = ? AND role = ? AND locked = 0',
-        ).bind(year, ch.date, ch.role),
-  );
-  const detail =
-    b.action === 'solve' && b.report
-      ? b.report.slice(0, 200_000)
-      : JSON.stringify(
-          b.changes.map((ch) => ({
-            date: ch.date,
-            role: ch.role,
-            from: ch.expect,
-            to: ch.names,
-          })),
-        );
-  stmts.push(
-    c.env.DB.prepare(
-      'INSERT INTO schedule_changes (year, who, action, summary, detail) VALUES (?, ?, ?, ?, ?)',
-    ).bind(
-      year,
-      actor.email,
-      b.action === 'solve' ? 'solve' : 'cells',
-      String(b.summary ?? '').slice(0, 200) || `改了 ${b.changes.length} 格`,
-      detail,
-    ),
-  );
-  await c.env.DB.batch(stmts);
-  return c.json({ ok: true, written: b.changes.length });
+  return c.json(res);
 });
 
 /**
@@ -485,36 +409,9 @@ schedulesApi.put('/years/:year/fixed', async (c) => {
     throw new ApiError(400, `指定格子有問題：${(e as Error).message}`);
   }
 
-  const key = (r: FixedRow) => `${r.date}|${r.role}|${JSON.stringify(r.names)}`;
-  const now = fixedOf(await readCells(c.env.DB, year));
-  const same = (a: FixedRow[], bb: FixedRow[]) =>
-    a.length === bb.length && a.map(key).sort().join('\n') === bb.map(key).sort().join('\n');
-  if (!same(now, expect)) {
-    throw new ApiError(409, '指定格子在你編輯的時候被別人改過了，請重新載入再改');
-  }
-
-  const before = new Map(now.map((r) => [`${r.date}|${r.role}`, r.names]));
-  const after = new Map(items.map((r) => [`${r.date}|${r.role}`, r.names]));
-  const diff = [...new Set([...before.keys(), ...after.keys()])]
-    .map((k) => {
-      const [date, role] = k.split('|') as [string, string];
-      return { date, role, from: before.get(k) ?? [], to: after.get(k) ?? [] };
-    })
-    .filter((d) => JSON.stringify(d.from) !== JSON.stringify(d.to));
-  if (!diff.length) return c.json({ ok: true, written: 0 });
-
-  await c.env.DB.batch([
-    ...replaceFixed(c.env.DB, year, items, actor.email),
-    c.env.DB.prepare(
-      "INSERT INTO schedule_changes (year, who, action, summary, detail) VALUES (?, ?, 'cells', ?, ?)",
-    ).bind(
-      year,
-      actor.email,
-      String(b.summary ?? '').slice(0, 200) || `修改指定格子 ${diff.length} 格`,
-      JSON.stringify(diff),
-    ),
-  ]);
-  return c.json({ ok: true, written: diff.length });
+  const res = await saveFixed(c.env.DB, year, items, expect, actor.email, b.summary?.slice(0, 200));
+  if (!res.ok) throw new ApiError(409, '指定格子在你編輯的時候被別人改過了，請重新載入再改');
+  return c.json(res);
 });
 
 /**
@@ -544,26 +441,8 @@ schedulesApi.post('/years/:year/calendar/sync', async (c) => {
 schedulesApi.get('/years/:year/changes', async (c) => {
   await requireActor(c);
   const year = parseYear(c.req.param('year'));
-  const [exists] = await drizzle(c.env.DB)
-    .select({ year: scheduleYears.year })
-    .from(scheduleYears)
-    .where(eq(scheduleYears.year, year))
-    .limit(1);
-  if (!exists) throw new ApiError(404, `沒有 ${year} 年的資料`);
-
-  const rows = await drizzle(c.env.DB)
-    .select({
-      id: scheduleChanges.id,
-      at: scheduleChanges.at,
-      who: scheduleChanges.who,
-      action: scheduleChanges.action,
-      summary: scheduleChanges.summary,
-      detail: scheduleChanges.detail,
-    })
-    .from(scheduleChanges)
-    .where(eq(scheduleChanges.year, year))
-    .orderBy(desc(scheduleChanges.id))
-    .limit(200);
+  if (!(await getYearRow(c.env.DB, year))) throw new ApiError(404, `沒有 ${year} 年的資料`);
+  const rows = await listChanges(c.env.DB, year);
   const who = await displayActors(
     c.env.DB,
     rows.map((r) => r.who),
@@ -576,16 +455,7 @@ schedulesApi.get('/years/:year/changes', async (c) => {
 schedulesApi.get('/members', async (c) => {
   const actor = await requireActor(c);
   requireAdmin(actor);
-  const rows = await drizzle(c.env.DB)
-    .select({
-      email: scheduleMembers.email,
-      name: scheduleMembers.name,
-      role: scheduleMembers.role,
-      invited_by: scheduleMembers.invitedBy,
-      created_at: scheduleMembers.createdAt,
-    })
-    .from(scheduleMembers)
-    .orderBy(asc(scheduleMembers.role), asc(scheduleMembers.email));
+  const rows = await listScheduleMembers(c.env.DB);
   return c.json(rows);
 });
 
@@ -604,14 +474,11 @@ schedulesApi.post('/members', async (c) => {
     throw new ApiError(400, '不能將自己降級為非管理員');
   }
 
-  await c.env.DB.batch([
-    c.env.DB.prepare(
-      'INSERT INTO schedule_members (email, name, role, invited_by) VALUES (?, ?, ?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name, role = excluded.role',
-    ).bind(email, String(b.name ?? '').slice(0, 40), b.role, actor.email),
-    c.env.DB.prepare(
-      "INSERT INTO schedule_changes (who, action, summary) VALUES (?, 'member', ?)",
-    ).bind(actor.email, `邀請 ${email}（${b.role === 'admin' ? '管理員' : '排班者'}）`),
-  ]);
+  await inviteScheduleMember(
+    c.env.DB,
+    { email, name: String(b.name ?? ''), role: b.role },
+    actor.email,
+  );
   return c.json({ ok: true }, 201);
 });
 
@@ -621,11 +488,6 @@ schedulesApi.delete('/members/:email', async (c) => {
   const email = decodeURIComponent(c.req.param('email')).trim().toLowerCase();
   if (email === actor.email) throw new ApiError(400, '不能移除自己');
 
-  await c.env.DB.batch([
-    c.env.DB.prepare('DELETE FROM schedule_members WHERE email = ?').bind(email),
-    c.env.DB.prepare(
-      "INSERT INTO schedule_changes (who, action, summary) VALUES (?, 'member', ?)",
-    ).bind(actor.email, `移除 ${email}`),
-  ]);
+  await removeScheduleMember(c.env.DB, email, actor.email);
   return c.json({ ok: true });
 });
