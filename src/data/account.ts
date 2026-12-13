@@ -22,13 +22,27 @@ export type ProfileField = keyof typeof PROFILE_LABELS;
 export type ProfileInput = Record<ProfileField, string>;
 export type ProfileErrors = Partial<Record<ProfileField | 'terms', string>>;
 
-const FIELDS = Object.keys(PROFILE_LABELS) as ProfileField[];
+/** Builds a complete ProfileInput by picking each field without type assertions. */
+export function profileInputFrom(pick: (field: ProfileField) => string): ProfileInput {
+  return {
+    name: pick('name'),
+    sex: pick('sex'),
+    birth: pick('birth'),
+    idNumber: pick('idNumber'),
+    phone: pick('phone'),
+    cellphone: pick('cellphone'),
+    emergencyContact: pick('emergencyContact'),
+    address: pick('address'),
+    education: pick('education'),
+  };
+}
 
 /** Trimmed text for every profile field from a submitted form. */
 export function readProfileForm(form: Record<string, unknown>): ProfileInput {
-  return Object.fromEntries(
-    FIELDS.map((field) => [field, typeof form[field] === 'string' ? form[field].trim() : '']),
-  ) as ProfileInput;
+  return profileInputFrom((field) => {
+    const v = form[field];
+    return typeof v === 'string' ? v.trim() : '';
+  });
 }
 
 function isRealDate(value: string) {
@@ -47,7 +61,7 @@ export function validateProfile(
 ): ProfileErrors {
   const errors: ProfileErrors = {};
   if (!input.name) errors.name = '請填寫姓名';
-  if (!(SEXES as readonly string[]).includes(input.sex)) errors.sex = '請選擇性別';
+  if (!SEXES.some((s) => s === input.sex)) errors.sex = '請選擇性別';
   if (!input.birth) errors.birth = '請填寫生日';
   else if (!isRealDate(input.birth)) errors.birth = '生日格式應為 2000-01-31';
   else if (input.birth > new Date().toISOString().slice(0, 10)) errors.birth = '生日不能是未來';

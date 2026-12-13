@@ -131,11 +131,15 @@ export function socialLinks(s: Settings) {
   return SOCIAL_LINKS.map((link) => ({ ...link, url: s[link.key] })).filter((link) => link.url);
 }
 
+function isSettingKey(key: string): key is SettingKey {
+  return key in DEFAULT_SETTINGS;
+}
+
 export async function loadSettings(db: D1Database): Promise<Settings> {
   const rows = await drizzle(db).select().from(settingsTable);
   const merged: Settings = { ...DEFAULT_SETTINGS };
   for (const row of rows) {
-    if (row.key in DEFAULT_SETTINGS) merged[row.key as SettingKey] = row.value;
+    if (isSettingKey(row.key)) merged[row.key] = row.value;
   }
   return merged;
 }

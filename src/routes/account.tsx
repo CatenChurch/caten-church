@@ -6,6 +6,7 @@ import { listIdentities, type CurrentUser } from '../auth/users';
 import {
   findProfile,
   PROFILE_LABELS,
+  profileInputFrom,
   readProfileForm,
   saveProfile,
   SEXES,
@@ -35,6 +36,7 @@ account.use('*', async (c, next) => {
     return c.redirect(`/login?next=${encodeURIComponent(path)}`);
   }
   await next();
+  return;
 });
 
 const accountCrumb = { label: '會員中心', href: '/account/profile' };
@@ -174,11 +176,7 @@ account.get('/profile', async (c) => {
 
 account.get('/profile/edit', async (c) => {
   const profile = await findProfile(c.env.DB, member(c).id);
-  const values = profile
-    ? (Object.fromEntries(
-        PROFILE_ORDER.map((field) => [field, profile[field] ?? '']),
-      ) as ProfileInput)
-    : emptyProfile();
+  const values = profile ? profileInputFrom((field) => profile[field] ?? '') : emptyProfile();
   return accountPage(c, {
     title: profile ? '編輯個人資料' : '建立個人資料',
     path: '/account/profile/edit',

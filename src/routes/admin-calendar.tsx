@@ -6,6 +6,7 @@ import type { Child } from 'hono/jsx';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { setFlash, type AppContext, type AppEnv } from '../app';
 import { calendarAuth } from '../data/schedule-calendar';
+import { parseIdTokenClaims } from '../auth/providers';
 import { googleCalendarAuth } from '../db/schema';
 import { formatDateTime } from '../format';
 import { CALENDAR_SCOPE } from '../schedule-calendar/google';
@@ -141,7 +142,7 @@ export function registerCalendarRoutes(admin: Hono<AppEnv>, adminPage: AdminPage
         setFlash(c, 'alert', 'Google 沒有給長期授權，請重新連結一次');
         return c.redirect('/admin/calendar');
       }
-      const claims = decodeIdToken(tokens.idToken()) as { email?: string };
+      const claims = parseIdTokenClaims(decodeIdToken(tokens.idToken()));
       const row = {
         email: claims.email ?? '(未知帳號)',
         refreshToken: tokens.refreshToken(),

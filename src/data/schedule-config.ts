@@ -39,7 +39,20 @@ const TABLES = [
   'schedule_rules',
 ] as const;
 
-const parseList = (s: string) => JSON.parse(s) as string[];
+const parseList = (s: string): string[] => {
+  const parsed: unknown = JSON.parse(s);
+  return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+};
+
+const parseParams = (s: string): Record<string, unknown> => {
+  const parsed: unknown = JSON.parse(s);
+  return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+    ? Object.fromEntries(Object.entries(parsed))
+    : {};
+};
+
+const toRuleStatus = (s: string): RuleStatus =>
+  s === 'active' || s === 'pending' || s === 'disabled' ? s : 'pending';
 const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter((x) => x))];
 
 /** 從資料表組回一年的表單格式。 */
@@ -118,8 +131,8 @@ export async function readForm(d1: D1Database, year: number): Promise<FormConfig
       type: r.type,
       hard: r.hard,
       weight: r.weight,
-      status: r.status as RuleStatus,
-      params: JSON.parse(r.params) as Record<string, unknown>,
+      status: toRuleStatus(r.status),
+      params: parseParams(r.params),
       proposedBy: r.proposedBy,
     })),
   });
@@ -286,7 +299,9 @@ export async function ensureNormalized(
   } catch (e) {
     // 舊 YAML 裡有重複（撞到主鍵）等寫不進資料表的情況：batch 會整批取消，normalized_at 維持空的，
     // 這一年就跟「YAML 讀不懂」一樣，由管理員到「進階」修好重新匯入，工作台本身不會因此打不開。
-    console.warn(`schedule ${year.year}: 無法把 YAML 拆進資料表：${(e as Error).message}`);
+    console.warn(
+      `schedule ${year.year}: 無法把 YAML 拆進資料表：${e instanceof Error ? e.message : String(e)}`,
+    );
   }
 }
 
