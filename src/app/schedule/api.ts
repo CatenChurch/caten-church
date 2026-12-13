@@ -9,6 +9,8 @@ export class ApiError extends Error {
   }
 }
 
+export const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
 export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api/schedules${path}`, {
     method,
