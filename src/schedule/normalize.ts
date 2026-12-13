@@ -45,6 +45,8 @@ export interface ExtraServiceRow {
   tags: string[];
   roles: string[];
   needInput: string[];
+  /** `19:30-21:00`；空字串＝整天 */
+  time: string;
 }
 export interface RuleRow {
   id: string;
@@ -156,6 +158,7 @@ export function fromRaw(raw: Record<string, any>): FormConfig {
       tags: strList(x.tags),
       roles: strList(x.roles),
       needInput: strList(x.need_input),
+      time: String(x.time ?? '').trim(),
     };
   });
 
@@ -217,6 +220,7 @@ export function toRaw(f: FormConfig): Record<string, unknown> {
     if (x.tags.length) o.tags = x.tags;
     o.roles = x.roles;
     if (x.needInput.length) o.need_input = x.needInput;
+    if (x.time) o.time = x.time;
     return o;
   });
   const fixed: Record<string, Record<string, unknown>> = {};
@@ -298,6 +302,8 @@ export function checkDuplicates(f: FormConfig) {
 }
 
 /** 檢查表單格式能不能變成可以排班的設定檔；不行就丟出中文的錯誤訊息。 */
+const TIME_RANGE = /^([01]?\d|2[0-3]):[0-5]\d\s*[-~～–]\s*([01]?\d|2[0-3]):[0-5]\d$/;
+
 export function validateForm(f: FormConfig): string {
   for (const g of f.groups) if (!g.name.trim()) throw new Error('有群組沒有名字');
   checkDuplicates(f);
@@ -319,6 +325,9 @@ export function validateForm(f: FormConfig): string {
       throw new Error(`指定格子 ${label(c.date)} 的崗位「${c.role}」不存在`);
   for (const u of f.unavailable)
     if (!u.person.trim() || !u.when.trim()) throw new Error('「不能服事」要填人和時間');
+  for (const x of f.extraServices)
+    if (x.time && !TIME_RANGE.test(x.time))
+      throw new Error(`特別聚會 ${label(x.date)} 的時間要寫成 19:30-21:00 這樣，或留空（整天）`);
   const ids = new Set<string>();
   for (const r of f.rules) {
     if (!r.id.trim()) throw new Error('有規則沒有編號');
@@ -412,6 +421,7 @@ export function coerceSection(section: Section, items: unknown, year: number): F
           tags: strs(o.tags ?? []),
           roles: strs(o.roles ?? []),
           needInput: strs(o.needInput ?? []),
+          time: str(o.time ?? '', 20),
         };
       });
     case 'rules':

@@ -1720,10 +1720,11 @@ function viewConfig() {
       fields: [
         { key: 'date', label: '日期', kind: 'date' },
         { key: 'name', label: '名稱', kind: 'text' },
+        { key: 'time', label: '時間', kind: 'text', placeholder: '19:30-21:00，不填＝整天' },
         { key: 'roles', label: '要排的崗位', kind: 'list', wide: true },
         { key: 'needInput', label: '要人手填的崗位', kind: 'list', placeholder: '例如：領唱' },
       ],
-      blank: () => ({ date: '', name: '', tags: [], roles: [], needInput: [] }),
+      blank: () => ({ date: '', name: '', tags: [], roles: [], needInput: [], time: '' }),
     }),
     advancedYaml(),
     meta,

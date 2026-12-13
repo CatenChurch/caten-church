@@ -110,6 +110,25 @@ describe('規則的狀態', () => {
 });
 
 describe('表單檢查', () => {
+  it('特別聚會的時間存進設定檔，寫錯就擋下來', () => {
+    const f = fromYaml(exampleYaml);
+    f.extraServices = [
+      {
+        date: `${f.year}-12-31`,
+        name: '年末禱告會',
+        tags: [],
+        roles: [f.roles[0]!.name],
+        needInput: [],
+        time: '19:30-21:00',
+      },
+    ];
+    const text = validateForm(f);
+    expect(fromYaml(text).extraServices[0]!.time).toBe('19:30-21:00');
+    expect(prepare(text).services.find((s) => s.extra)!.time).toBe('19:30-21:00');
+    f.extraServices[0]!.time = '晚上';
+    expect(() => validateForm(f)).toThrow('19:30-21:00');
+  });
+
   it('擋下不存在的群組、崗位和重複的規則編號', () => {
     const f = fromYaml(exampleYaml);
     expect(() =>

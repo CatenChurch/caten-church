@@ -34,6 +34,8 @@ export interface Service {
   tags: string[];
   roles: string[];
   extra: boolean;
+  /** 特別聚會的時間，例如 `19:30-21:00`；主日和沒填的是空字串 */
+  time?: string;
 }
 
 export type Rule = Record<string, any> & { id: string; type: string };
@@ -44,6 +46,8 @@ export interface ExtraService {
   tags?: string[];
   roles: string[];
   need_input?: string[];
+  /** `19:30-21:00`；不填就是整天（發送行事曆邀請用） */
+  time?: string;
 }
 
 export interface Config {
@@ -335,6 +339,7 @@ export function buildServices(cfg: Config, dates?: DateStr[]): Service[] {
       tags,
       roles: [...x.roles],
       extra: true,
+      time: x.time ?? '',
     });
   }
   services.sort((a, b) =>
