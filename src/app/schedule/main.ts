@@ -7,7 +7,7 @@ import { type Grid, type ImportDiff, diffImport, parseCsv } from './importer';
 import { fmtTime } from './time';
 import { ApiError, api } from './api';
 import { type ChangeRow, mountChanges } from './views/changes';
-import { mountMembers } from './views/members';
+import { type Member, mountMembers } from './views/members';
 import { mountNewYear } from './views/new-year';
 import { mountCheck, mountReport } from './views/report';
 import { mountRuleParams } from './views/rule-params';
@@ -133,41 +133,35 @@ function rangeText(r: DateRange) {
   return `${r.from ? label(r.from) : '年初'}～${r.to ? label(r.to) : '年底'}`;
 }
 
-const state = {
-  me: null as null | { email: string; name: string; role: 'admin' | 'scheduler' },
-  years: [] as Array<{ year: number }>,
-  year: 0,
-  data: null as YearData | null,
-  prep: null as Prepared | null,
-  prepError: '',
-  table: new Map() as Table,
-  view: (location.hash.slice(1) || 'table') as string,
-  quarter: 1,
-  editing: '' as string, // 正在編輯的格子 cellKey
-  checkReport: null as Report | null,
+interface State {
+  me: null | { email: string; name: string; role: 'admin' | 'scheduler' };
+  years: Array<{ year: number }>;
+  year: number;
+  data: YearData | null;
+  prep: Prepared | null;
+  prepError: string;
+  table: Table;
+  view: string;
+  quarter: number;
+  editing: string;
+  checkReport: Report | null;
   solveForm: {
-    roles: [] as string[],
-    keep: [] as string[],
-    time: 60,
+    roles: string[];
+    keep: string[];
+    time: number;
     /** 排哪段時間：全年、某一季，或自訂日期 */
-    scope: 'year' as SolveScope,
-    from: '',
-    to: '',
-  },
-  solve: { running: false, phase: '', seconds: 0, best: null, bound: null, found: 0 } as SolveState,
-  stop: null as null | (() => void),
-  members: [] as Array<{
-    email: string;
-    name: string;
-    role: string;
-    invited_by: string;
-    created_at: string;
-  }>,
-  changes: [] as ChangeRow[],
-  flash: '' as string,
-  fatal: '' as string,
+    scope: SolveScope;
+    from: string;
+    to: string;
+  };
+  solve: SolveState;
+  stop: null | (() => void);
+  members: Member[];
+  changes: ChangeRow[];
+  flash: string;
+  fatal: string;
   /** Google 行事曆邀請狀態；後台沒連結教會帳號時 enabled 是 false */
-  calendar: null as null | {
+  calendar: null | {
     enabled: boolean;
     account: string | null;
     syncedAt: string | null;
@@ -175,15 +169,46 @@ const state = {
     pending: number;
     missing: string[];
     error: string | null;
-  },
-  calendarBusy: false,
+  };
+  calendarBusy: boolean;
   /** 匯入 Excel／CSV 的預覽；送出或取消後清掉 */
-  importing: null as null | {
+  importing: null | {
     name: string;
     grids: Grid[];
     clearBlanks: boolean;
     diff: ImportDiff;
+  };
+}
+
+const state: State = {
+  me: null,
+  years: [],
+  year: 0,
+  data: null,
+  prep: null,
+  prepError: '',
+  table: new Map(),
+  view: location.hash.slice(1) || 'table',
+  quarter: 1,
+  editing: '', // 正在編輯的格子 cellKey
+  checkReport: null,
+  solveForm: {
+    roles: [],
+    keep: [],
+    time: 60,
+    scope: 'year',
+    from: '',
+    to: '',
   },
+  solve: { running: false, phase: '', seconds: 0, best: null, bound: null, found: 0 },
+  stop: null,
+  members: [],
+  changes: [],
+  flash: '',
+  fatal: '',
+  calendar: null,
+  calendarBusy: false,
+  importing: null,
 };
 
 function setFlash(msg: string) {
