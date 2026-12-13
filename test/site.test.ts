@@ -48,6 +48,14 @@ const stored = async () => (await env.FILES.list()).objects.map((object) => obje
 const setting = async (key: string) =>
   (await db().select().from(settings)).find((row) => row.key === key)?.value;
 
+describe('pages', () => {
+  it('start with a DOCTYPE, so browsers render in standards mode', async () => {
+    for (const path of ['/', '/schedules', '/login']) {
+      expect((await (await get(path)).text()).startsWith('<!DOCTYPE html>'), path).toBe(true);
+    }
+  });
+});
+
 describe('uploading site images', () => {
   it('replaces the logo: the page uses the new file and the file is served', async () => {
     const { user, cookie } = await signedIn(true);

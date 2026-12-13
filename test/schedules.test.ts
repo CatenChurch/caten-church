@@ -73,7 +73,10 @@ describe('service schedules integration', () => {
     // Workbench shell loads for site admin
     const manageRes = await get('/schedules/manage', adminCookie);
     expect(manageRes.status).toBe(200);
-    expect(await manageRes.text()).toContain('/schedules/assets/app.js');
+    const shell = await manageRes.text();
+    expect(shell).toContain('/schedules/assets/app.js');
+    // 少了 DOCTYPE 會進相容模式，深色主題的表頭字會卡在淺色
+    expect(shell.startsWith('<!DOCTYPE html>')).toBe(true);
 
     // Create year 2027
     const createRes = await apiReq(
