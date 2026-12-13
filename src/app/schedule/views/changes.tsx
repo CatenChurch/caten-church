@@ -3,8 +3,7 @@
 import { useEffect, useState } from 'hono/jsx/dom';
 import type { ChangeRow } from '../../../schedule/api-types';
 import { label } from '../../../schedule/config';
-import { errorMessage, useApi } from '../api';
-import { tell } from '../dialog';
+import { useApi, useRunAction } from '../api';
 import { fmtTime } from '../time';
 
 interface Props {
@@ -54,14 +53,12 @@ export function prettyDetail(c: { action: string; detail: string }): string {
 
 export function Changes(props: Props) {
   const api = useApi();
+  const run = useRunAction();
   const [rows, setRows] = useState<ChangeRow[]>([]);
   useEffect(() => {
-    if (props.year) {
-      api
-        .listChanges(props.year)
-        .then(setRows)
-        .catch((e) => tell(errorMessage(e)));
-    }
+    if (!props.year) return;
+    const year = props.year;
+    void run(async () => setRows(await api.listChanges(year)));
   }, [props.year]);
 
   return (

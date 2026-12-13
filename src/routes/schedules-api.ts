@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import type { z } from 'zod';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { getSettings, type AppContext, type AppEnv } from '../app';
 import {
@@ -34,7 +35,17 @@ import {
   toYaml,
   validateForm,
 } from '../schedule/normalize';
-import type { CellPatch, Me, YearData } from '../schedule/api-types';
+import {
+  CreateYearBodySchema,
+  ImportConfigBodySchema,
+  InviteMemberBodySchema,
+  type Me,
+  PatchCellsBodySchema,
+  ProposeRuleBodySchema,
+  SaveFixedBodySchema,
+  SaveSectionBodySchema,
+  type YearData,
+} from '../schedule/api-types';
 import { fixedOf } from '../schedule/sheet';
 
 /** RESTful JSON API for the service schedule workbench (`/api/schedules/*`). */
@@ -66,10 +77,18 @@ function parseYear(raw: string): number {
 
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+function badRequestOnError<T>(prefix: string, fn: () => T): T {
+  try {
+    return fn();
+  } catch (e) {
+    throw new ApiError(400, `${prefix}：${errMsg(e)}`);
+  }
+}
+
 /** 讀匯入或建立年度用的整份 YAML：設定和指定格子。格式不對就回 400。 */
 function parseImport(text: string, year: number): { form: FormConfig; fixed: FixedRow[] } {
   if (typeof text !== 'string') throw new ApiError(400, '缺少設定檔內容');
-  try {
+  return badRequestOnError('設定檔有問題', () => {
     const cfg = loadYaml(text);
     if (cfg.year !== year) throw new Error(`設定檔的 year 是 ${cfg.year}，不是 ${year}`);
     const form = { ...fromYaml(text), year };
@@ -80,17 +99,23 @@ function parseImport(text: string, year: number): { form: FormConfig; fixed: Fix
       form.roles.map((r) => r.name),
     );
     return { form, fixed };
-  } catch (e) {
-    throw new ApiError(400, `設定檔有問題：${errMsg(e)}`);
-  }
+  });
 }
 
-async function readJson<T>(c: AppContext): Promise<T> {
+async function readBody<S extends z.ZodType>(
+  c: AppContext,
+  schema: S,
+  badMsg = '送來的資料格式不對',
+): Promise<z.output<S>> {
+  let raw: unknown;
   try {
-    return (await c.req.json()) as T;
+    raw = await c.req.json();
   } catch {
     throw new ApiError(400, '送來的資料不是 JSON');
   }
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) throw new ApiError(400, badMsg);
+  return parsed.data;
 }
 
 const SECTION_NAME: Record<Section, string> = {
@@ -167,9 +192,8 @@ schedulesApi.get('/years', async (c) => {
 schedulesApi.post('/years', async (c) => {
   const actor = await requireActor(c);
   requireAdmin(actor);
-  const b = await readJson<{ year: number; yaml: string }>(c);
+  const b = await readBody(c, CreateYearBodySchema, '缺少設定檔內容或年份不對');
   const year = parseYear(String(b.year));
-  if (typeof b.yaml !== 'string') throw new ApiError(400, '缺少設定檔內容');
   const { form, fixed } = parseImport(b.yaml, year);
   if (!(await createYear(c.env.DB, form, fixed, actor.email)))
     throw new ApiError(409, `${year} 年已經有了`);
@@ -209,15 +233,14 @@ schedulesApi.put('/years/:year/config', async (c) => {
   const actor = await requireActor(c);
   requireAdmin(actor);
   const year = parseYear(c.req.param('year'));
-  const b = await readJson<{ yaml: string; version: number; summary?: string }>(c);
-  if (typeof b.yaml !== 'string') throw new ApiError(400, '缺少設定檔內容');
+  const b = await readBody(c, ImportConfigBodySchema, '缺少設定檔內容或版本不對');
   const { form, fixed } = parseImport(b.yaml, year);
   await loadForm(c, year); // 404 if missing
   const version = await saveOrConflict(
     c,
     form,
     actor.email,
-    Number(b.version),
+    b.version,
     b.summary?.slice(0, 200) || '匯入整份設定檔',
     (guard) => replaceFixed(c.env.DB, year, fixed, actor.email, guard),
   );
@@ -234,22 +257,20 @@ schedulesApi.put('/years/:year/config/:section', async (c) => {
   const section = SECTIONS.find((s) => s === c.req.param('section'));
   if (!section) throw new ApiError(404, '沒有這個設定區塊');
   if (!SCHEDULER_SECTIONS.some((s) => s === section)) requireAdmin(actor);
-  const b = await readJson<{ items: unknown; version: number; summary?: string }>(c);
+  const b = await readBody(c, SaveSectionBodySchema);
 
   const { form } = await loadForm(c, year);
   if (!form) throw new ApiError(409, '這一年的設定檔讀不懂，請管理員先到「進階」修好');
-  let next: FormConfig;
-  try {
-    next = { ...form, [section]: coerceSection(section, b.items, year) };
-    validateForm(next);
-  } catch (e) {
-    throw new ApiError(400, `${SECTION_NAME[section]}有問題：${errMsg(e)}`);
-  }
+  const next = badRequestOnError(`${SECTION_NAME[section]}有問題`, () => {
+    const updated: FormConfig = { ...form, [section]: coerceSection(section, b.items, year) };
+    validateForm(updated);
+    return updated;
+  });
   const version = await saveOrConflict(
     c,
     next,
     actor.email,
-    Number(b.version),
+    b.version,
     b.summary?.slice(0, 200) || `修改${SECTION_NAME[section]}`,
   );
   return c.json({ ok: true, version, config: next });
@@ -259,8 +280,8 @@ schedulesApi.put('/years/:year/config/:section', async (c) => {
 schedulesApi.post('/years/:year/rules', async (c) => {
   const actor = await requireActor(c);
   const year = parseYear(c.req.param('year'));
-  const b = await readJson<{ text: string }>(c);
-  const text = String(b.text ?? '').trim();
+  const b = await readBody(c, ProposeRuleBodySchema, '請寫下規則的內容');
+  const text = b.text.trim();
   if (!text) throw new ApiError(400, '請寫下規則的內容');
   if (text.length > 500) throw new ApiError(400, '規則太長了，請寫在 500 字以內');
 
@@ -296,13 +317,8 @@ schedulesApi.patch('/years/:year/cells', async (c) => {
   const year = parseYear(c.req.param('year'));
   const { form } = await loadForm(c, year);
 
-  const b = await readJson<{
-    changes: CellPatch[];
-    summary?: string;
-    action?: 'cells' | 'solve';
-    report?: string;
-  }>(c);
-  if (!Array.isArray(b.changes) || !b.changes.length) {
+  const b = await readBody(c, PatchCellsBodySchema, '格子的格式不對');
+  if (!b.changes.length) {
     throw new ApiError(400, '沒有要改的格子');
   }
   if (b.changes.length > 2000) throw new ApiError(400, '一次改太多格了');
@@ -355,18 +371,14 @@ schedulesApi.patch('/years/:year/cells', async (c) => {
 schedulesApi.put('/years/:year/fixed', async (c) => {
   const actor = await requireActor(c);
   const year = parseYear(c.req.param('year'));
-  const b = await readJson<{ items: unknown; expect: unknown; summary?: string }>(c);
+  const b = await readBody(c, SaveFixedBodySchema);
   const { form } = await loadForm(c, year);
   if (!form) throw new ApiError(409, '這一年的設定檔讀不懂，請管理員先到「進階」修好');
   const roles = form.roles.map((r) => r.name);
-  let items: FixedRow[];
-  let expect: FixedRow[];
-  try {
-    items = coerceFixed(b.items, year, roles);
-    expect = coerceFixed(b.expect ?? [], year, roles);
-  } catch (e) {
-    throw new ApiError(400, `指定格子有問題：${errMsg(e)}`);
-  }
+  const { items, expect } = badRequestOnError('指定格子有問題', () => ({
+    items: coerceFixed(b.items, year, roles),
+    expect: coerceFixed(b.expect ?? [], year, roles),
+  }));
 
   const res = await saveFixed(c.env.DB, year, items, expect, actor.email, b.summary?.slice(0, 200));
   if (!res.ok) throw new ApiError(409, '指定格子在你編輯的時候被別人改過了，請重新載入再改');
@@ -421,23 +433,14 @@ schedulesApi.get('/members', async (c) => {
 schedulesApi.post('/members', async (c) => {
   const actor = await requireActor(c);
   requireAdmin(actor);
-  const b = await readJson<{ email: string; name?: string; role: ScheduleRole }>(c);
-  const email = String(b.email ?? '')
-    .trim()
-    .toLowerCase();
+  const b = await readBody(c, InviteMemberBodySchema, '成員資料或角色不對');
+  const email = b.email.trim().toLowerCase();
   if (!EMAIL_RE.test(email)) throw new ApiError(400, 'email 格式不對');
-  if (b.role !== 'admin' && b.role !== 'scheduler') {
-    throw new ApiError(400, '角色只能是管理員或排班者');
-  }
   if (email === actor.email && !actor.isSiteAdmin && b.role !== 'admin') {
     throw new ApiError(400, '不能將自己降級為非管理員');
   }
 
-  await inviteScheduleMember(
-    c.env.DB,
-    { email, name: String(b.name ?? ''), role: b.role },
-    actor.email,
-  );
+  await inviteScheduleMember(c.env.DB, { email, name: b.name ?? '', role: b.role }, actor.email);
   return c.json({ ok: true }, 201);
 });
 

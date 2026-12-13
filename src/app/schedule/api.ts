@@ -18,6 +18,7 @@ import {
 } from '../../schedule/api-types';
 import type { FixedRow, FormConfig, Section } from '../../schedule/normalize';
 import { isRecord } from './dom';
+import { tell } from './dialog';
 
 export class ApiError extends Error {
   constructor(
@@ -114,3 +115,26 @@ export function createScheduleApi(request: JsonRequester = requestJson): Schedul
 export const defaultApi = createScheduleApi();
 export const ApiContext = createContext<ScheduleApi>(defaultApi);
 export const useApi = () => useContext(ApiContext);
+
+/** 統一前端非同步操作的錯誤邊界（由 <App /> Composition Root 注入 409 重載＋對話框提示）。 */
+export type ErrorHandler = (err: unknown) => Promise<void>;
+export const ErrorHandlerContext = createContext<ErrorHandler>(async (err) => {
+  await tell(errorMessage(err));
+});
+
+export function useErrorHandler(): ErrorHandler {
+  return useContext(ErrorHandlerContext);
+}
+
+/** 執行非同步操作並把錯誤交給統一錯誤邊界，成功回傳結果、失敗回傳 undefined。 */
+export function useRunAction() {
+  const onError = useErrorHandler();
+  return async <T>(fn: () => Promise<T>): Promise<T | undefined> => {
+    try {
+      return await fn();
+    } catch (e) {
+      await onError(e);
+      return undefined;
+    }
+  };
+}

@@ -16,7 +16,7 @@ import {
   prepareSolve,
   quarterRange,
 } from '../../../schedule/pipeline';
-import { errorMessage, useApi } from '../api';
+import { errorMessage, useApi, useRunAction } from '../api';
 import { ask, tell } from '../dialog';
 import { onValue } from '../dom';
 import { QuarterTabs, ScheduleGrid } from './grid';
@@ -290,11 +290,11 @@ export interface SolveViewProps {
   onSolveChange: (solve: SolveState) => void;
   onDownload: (name: string, content: BlobPart, type: string) => void;
   onWriteDone: (writtenCount: number) => Promise<void>;
-  onFailWrite: (err: unknown) => Promise<void>;
 }
 
 export function SolveView(props: SolveViewProps) {
   const api = useApi();
+  const run = useRunAction();
   const { year, prep, table } = props;
   const runner = props.runSolve ?? runBrowserWorker;
   const [quarter, setQuarter] = useState(props.quarter);
@@ -368,7 +368,7 @@ export function SolveView(props: SolveViewProps) {
     ) {
       return;
     }
-    try {
+    await run(async () => {
       await api.patchCells(year, {
         changes: r.changes,
         action: 'solve',
@@ -377,9 +377,7 @@ export function SolveView(props: SolveViewProps) {
       });
       setSolve({ status: 'idle' });
       await props.onWriteDone(r.changes.length);
-    } catch (e) {
-      await props.onFailWrite(e);
-    }
+    });
   };
 
   const running = solve.status === 'running';

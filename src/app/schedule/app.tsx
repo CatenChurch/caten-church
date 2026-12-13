@@ -7,7 +7,14 @@ import { cellKey } from '../../schedule/config';
 import { toYaml } from '../../schedule/normalize';
 import { type Prepared, check, prepare } from '../../schedule/pipeline';
 import { prepareForm } from '../../schedule/sheet';
-import { ApiContext, ApiError, type ScheduleApi, defaultApi, errorMessage } from './api';
+import {
+  ApiContext,
+  ApiError,
+  ErrorHandlerContext,
+  type ScheduleApi,
+  defaultApi,
+  errorMessage,
+} from './api';
 import { tell } from './dialog';
 import { onValue } from './dom';
 import { type ThemePref, getPref, setPref } from './theme';
@@ -359,7 +366,6 @@ function Workbench({ api, runSolve }: { api: ScheduleApi; runSolve?: SolveRunner
             await loadYearData(year);
             setFlash(msg);
           }}
-          onFailWrite={failWrite}
         />
       );
     }
@@ -386,7 +392,6 @@ function Workbench({ api, runSolve }: { api: ScheduleApi; runSolve?: SolveRunner
             setFlash(msg);
           }}
           onReloadYear={() => loadYearData(year)}
-          onFailWrite={failWrite}
         />
       );
     }
@@ -410,7 +415,6 @@ function Workbench({ api, runSolve }: { api: ScheduleApi; runSolve?: SolveRunner
             go('table');
             setFlash(`已寫回 ${count} 格`);
           }}
-          onFailWrite={failWrite}
         />
       );
     }
@@ -420,7 +424,7 @@ function Workbench({ api, runSolve }: { api: ScheduleApi; runSolve?: SolveRunner
   };
 
   return (
-    <>
+    <ErrorHandlerContext.Provider value={failWrite}>
       {header}
       <nav class="tabs main">
         {visibleViews.map(([id, name]) => (
@@ -436,6 +440,6 @@ function Workbench({ api, runSolve }: { api: ScheduleApi; runSolve?: SolveRunner
       </nav>
       {flash ? <p class="flash">{flash}</p> : null}
       <main>{renderMain()}</main>
-    </>
+    </ErrorHandlerContext.Provider>
   );
 }
