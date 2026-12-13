@@ -1,19 +1,16 @@
 // 排班和檢查的前置作業，對應 service_schedule.py 的 cmd_solve／cmd_check。
 // 網站上「表」存在 D1；這裡把它當成 Python 版的 --sheet。
-import { type Config, type DateStr, type Service, cellKey, label, parseDate } from './config';
+import { type Config, type Service, cellKey, label, parseDate } from './config';
 import { type Assignment, type Cells, type Table, buildCells, cellsForCheck, sKey } from './cells';
 import { type LinearModel, buildModel, decode } from './model';
 import { type Report, report } from './check';
+import { type DateRange, inRange, quarterRange } from './range';
+
+export { type DateRange, inRange, quarterRange };
 
 export interface Prepared {
   cfg: Config;
   services: Service[];
-}
-
-/** 一段日期（含頭尾）；沒寫的那一頭不限。 */
-export interface DateRange {
-  from?: DateStr;
-  to?: DateStr;
 }
 
 /**
@@ -35,17 +32,6 @@ export interface SolveJob {
   solveRoles: string[];
   keepRoles: string[];
   range: DateRange;
-}
-
-export const inRange = (d: DateStr, r: DateRange) =>
-  (!r.from || d >= r.from) && (!r.to || d <= r.to);
-
-/** 某一季的日期範圍，例如 2027 Q1 → 2027-01-01～2027-03-31。 */
-export function quarterRange(year: number, q: number): DateRange {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const endMonth = q * 3;
-  const lastDay = new Date(Date.UTC(year, endMonth, 0)).getUTCDate();
-  return { from: `${year}-${pad(endMonth - 2)}-01`, to: `${year}-${pad(endMonth)}-${lastDay}` };
 }
 
 export function prepareSolve(p: Prepared, table: Table, opt: SolveOptions = {}): SolveJob {
@@ -113,9 +99,9 @@ export function finishSolve(
   };
 }
 
-export function check(p: Prepared, table: Table, header = ''): Report {
-  const { cells, assignment, warnings } = cellsForCheck(p.cfg, p.services, table);
-  return report(p.cfg, p.services, cells, assignment, warnings, header);
+export function check(p: Prepared, table: Table, header = '', range: DateRange = {}): Report {
+  const { cells, assignment, warnings } = cellsForCheck(p.cfg, p.services, table, range);
+  return report(p.cfg, p.services, cells, assignment, warnings, header, range);
 }
 
 /** 排班結果 → 表（date|role → 人），只含這次排到的格子 */

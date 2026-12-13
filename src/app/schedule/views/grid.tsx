@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'hono/jsx/dom';
 import type { Table } from '../../../schedule/cells';
 import { type Service, cellKey, label, serviceQuarter, splitNames } from '../../../schedule/config';
 import type { Prepared } from '../../../schedule/pipeline';
+import { type SwapTarget, sameNames } from './swap';
 
 export type CellDiffMap = Map<string, { from: string[]; to: string[] }>;
 
@@ -15,9 +16,6 @@ export function servicesIn(prep: Prepared, q: number): Service[] {
 export function namesAt(t: Table, date: string, role: string): string[] {
   return t.get(cellKey(date, role)) ?? [];
 }
-
-const sameNames = (a: string[] = [], b: string[] = []) =>
-  a.length === b.length && a.every((x, i) => x === b[i]);
 
 interface QuarterTabsProps {
   quarter: number;
@@ -101,10 +99,23 @@ export interface GridProps {
   table: Table;
   editable?: boolean;
   diff?: CellDiffMap;
+  swapMode?: boolean;
+  swapFirst?: SwapTarget | null;
   onSaveCell?: (service: Service, role: string, from: string[], next: string[]) => Promise<void>;
+  onPickSwap?: (service: Service, role: string, names: string[]) => void;
 }
 
-export function ScheduleGrid({ prep, q, table, editable, diff, onSaveCell }: GridProps) {
+export function ScheduleGrid({
+  prep,
+  q,
+  table,
+  editable,
+  diff,
+  swapMode,
+  swapFirst,
+  onSaveCell,
+  onPickSwap,
+}: GridProps) {
   const [editing, setEditing] = useState('');
   const svcs = servicesIn(prep, q);
   const roles = [...prep.cfg.roles.keys()].filter((r) => svcs.some((s) => s.roles.includes(r)));
@@ -146,7 +157,7 @@ export function ScheduleGrid({ prep, q, table, editable, diff, onSaveCell }: Gri
                   const fixed = prep.cfg.fixed.has(k);
                   const names = namesAt(table, s.date, role);
                   const d = diff?.get(k);
-                  if (editable && editing === k) {
+                  if (editable && !swapMode && editing === k) {
                     return (
                       <td key={s.date} class="editing">
                         <CellEditor
@@ -163,23 +174,42 @@ export function ScheduleGrid({ prep, q, table, editable, diff, onSaveCell }: Gri
                       </td>
                     );
                   }
+                  const isSwapFirst = Boolean(
+                    swapMode && swapFirst && swapFirst.date === s.date && swapFirst.role === role,
+                  );
+                  const isSwapWrongRole = Boolean(swapMode && swapFirst && swapFirst.role !== role);
+                  const canPickSwap = Boolean(swapMode && !fixed && !isSwapWrongRole);
                   const cls = [
                     fixed ? 'fixed' : '',
                     d ? 'changed' : '',
-                    editable && !fixed ? 'editable' : '',
-                  ].join(' ');
+                    isSwapFirst ? 'swap-selected' : '',
+                    isSwapWrongRole && !fixed ? 'swap-dim' : '',
+                    canPickSwap || (editable && !swapMode && !fixed) ? 'editable' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ');
                   const title = fixed
-                    ? '指定格子，要改請到「設定 → 指定格子」'
-                    : d
-                      ? `原本：${d.from.join('、') || '空白'}`
-                      : '';
+                    ? swapMode
+                      ? '指定格子，不能對調（要改請到「設定 → 指定格子」）'
+                      : '指定格子，要改請到「設定 → 指定格子」'
+                    : isSwapFirst
+                      ? '已選為第一格，再點一次取消選取'
+                      : isSwapWrongRole
+                        ? `請選同崗位（${swapFirst?.role ?? ''}）的格子`
+                        : swapMode
+                          ? swapFirst
+                            ? `點一下跟 ${label(swapFirst.date)} 對調`
+                            : '點一下選為要對調的第一格'
+                          : d
+                            ? `原本：${d.from.join('、') || '空白'}`
+                            : '';
+                  const onClick = canPickSwap
+                    ? () => onPickSwap?.(s, role, names)
+                    : editable && !swapMode && !fixed
+                      ? () => setEditing(k)
+                      : undefined;
                   return (
-                    <td
-                      key={s.date}
-                      class={cls}
-                      title={title}
-                      onClick={editable && !fixed ? () => setEditing(k) : undefined}
-                    >
+                    <td key={s.date} class={cls} title={title} onClick={onClick}>
                       {d ? (
                         <>
                           <s class="muted">{d.from.join('、')}</s>

@@ -4,7 +4,7 @@ import { useRef, useState } from 'hono/jsx/dom';
 import type { CellPatch } from '../../../schedule/api-types';
 import type { Table } from '../../../schedule/cells';
 import type { Report } from '../../../schedule/check';
-import { cellKey, label } from '../../../schedule/config';
+import { cellKey } from '../../../schedule/config';
 import { type LinearModel, W_UNFILLED } from '../../../schedule/model';
 import {
   type DateRange,
@@ -14,25 +14,16 @@ import {
   finishSolve,
   modelFor,
   prepareSolve,
-  quarterRange,
 } from '../../../schedule/pipeline';
+import { type DateScope, rangeText, scopeRange } from '../../../schedule/range';
 import { errorMessage, useApi, useRunAction } from '../api';
 import { ask, tell } from '../dialog';
 import { onValue } from '../dom';
 import { QuarterTabs, ScheduleGrid } from './grid';
 import { ReportView } from './report';
+import { ScopePicker } from './scope';
 
-export type SolveScope = 'year' | 'q1' | 'q2' | 'q3' | 'q4' | 'custom';
-
-const SCOPES: readonly SolveScope[] = ['year', 'q1', 'q2', 'q3', 'q4', 'custom'];
-const SCOPE_NAME: Record<SolveScope, string> = {
-  year: '全年',
-  q1: '第一季',
-  q2: '第二季',
-  q3: '第三季',
-  q4: '第四季',
-  custom: '自訂日期',
-};
+export type SolveScope = DateScope;
 
 export interface SolveForm {
   roles: string[];
@@ -104,15 +95,10 @@ export function defaultSolveForm(prep: Prepared): SolveForm {
 }
 
 export function rangeOf(year: number, f: SolveForm): DateRange {
-  if (f.scope === 'year') return {};
-  if (f.scope === 'custom') return { from: f.from || undefined, to: f.to || undefined };
-  return quarterRange(year, Number(f.scope.slice(1)));
+  return scopeRange(year, f);
 }
 
-export function rangeText(r: DateRange): string {
-  if (!r.from && !r.to) return '全年';
-  return `${r.from ? label(r.from) : '年初'}～${r.to ? label(r.to) : '年底'}`;
-}
+export { rangeText };
 
 /** 分數裡每一格空著扣 100,000，比「盡量」的規則重很多；先講還有幾格空著，比較好懂 */
 export function scoreText(s: RunningSolve): string {
@@ -402,46 +388,13 @@ export function SolveView(props: SolveViewProps) {
         </div>
 
         <h3>排哪段時間</h3>
-        <div class="checks">
-          {SCOPES.map((k) => (
-            <label key={k}>
-              <input
-                type="radio"
-                name="solve-scope"
-                checked={form.scope === k}
-                disabled={running}
-                onChange={() => updateForm({ scope: k })}
-              />
-              {SCOPE_NAME[k]}
-            </label>
-          ))}
-        </div>
-        {form.scope === 'custom' ? (
-          <div class="checks">
-            <label>
-              從{' '}
-              <input
-                type="date"
-                value={form.from}
-                min={`${year}-01-01`}
-                max={`${year}-12-31`}
-                disabled={running}
-                onChange={onValue((from) => updateForm({ from }))}
-              />
-            </label>
-            <label>
-              到{' '}
-              <input
-                type="date"
-                value={form.to}
-                min={`${year}-01-01`}
-                max={`${year}-12-31`}
-                disabled={running}
-                onChange={onValue((to) => updateForm({ to }))}
-              />
-            </label>
-          </div>
-        ) : null}
+        <ScopePicker
+          year={year}
+          name="solve-scope"
+          value={form}
+          disabled={running}
+          onChange={updateForm}
+        />
         <p class="muted">
           範圍外的格子不會動，而且照樣算進每季次數、不連續等規則。例如只排第一季，第二到四季維持原樣。
         </p>

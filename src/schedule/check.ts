@@ -15,6 +15,7 @@ import {
   staticMatch,
 } from './config';
 import { type Assignment, type Cells, hasDynamic, sKey } from './cells';
+import { type DateRange, inRange } from './range';
 
 export interface RuleResult {
   rule: Rule;
@@ -50,8 +51,31 @@ export class Checker {
     public services: Service[],
     public cells: Cells,
     public a: Assignment,
+    public range: DateRange = {},
   ) {
     this.lastQ = lastSundayOfQuarter(services);
+  }
+
+  inCheckRange(s: Service): boolean {
+    return inRange(s.date, this.range);
+  }
+
+  svcsInRange(rule: Rule): Service[] {
+    return this.svcs(rule).filter((s) => this.inCheckRange(s));
+  }
+
+  /**
+   * 依期間分組，但只留下跟檢查範圍有重疊的期間；每個留下來的期間仍保有該期間全部聚會，
+   * 所以「每季」只檢查所選的季，「每年」照樣看全年。
+   */
+  groupByInRange(svcs: Service[], per: string): Map<string, Service[]> {
+    const all = this.groupBy(svcs, per);
+    if (!this.range.from && !this.range.to) return all;
+    const filtered = new Map<string, Service[]>();
+    for (const [k, list] of all) {
+      if (list.some((s) => this.inCheckRange(s))) filtered.set(k, list);
+    }
+    return filtered;
   }
 
   who(s: Service, role: string): string[] {
@@ -94,6 +118,7 @@ export class Checker {
   run(): { results: RuleResult[]; general: string[] } {
     const general: string[] = [];
     for (const [k, cell] of this.cells) {
+      if (!this.inCheckRange(cell.service)) continue;
       const role = cell.role;
       const got = this.a.get(k) ?? [];
       const lb = serviceLabel(cell.service);
@@ -138,7 +163,7 @@ export class Checker {
     const problems: string[] = [];
     const ignore = new Set<string>(r.ignore_roles ?? []);
     const allow = new Set<string>((r.allow_with ?? []).map((p: string[]) => pairKey(p[0]!, p[1]!)));
-    for (const s of this.svcs(r)) {
+    for (const s of this.svcsInRange(r)) {
       const seen = new Map<string, string[]>();
       for (const role of s.roles) {
         if (ignore.has(role)) continue;
@@ -163,7 +188,7 @@ export class Checker {
   c_when(r: Rule) {
     const problems: string[] = [];
     const cond = r.if ?? {};
-    for (const s of this.svcs(r)) {
+    for (const s of this.svcsInRange(r)) {
       if (hasDynamic(cond) && !this.has(s, rolesOf(cond, this.cfg), peopleOf(cond, this.cfg)))
         continue;
       const lb = serviceLabel(s);
@@ -203,7 +228,7 @@ export class Checker {
     const problems: string[] = [];
     const roles = rolesOf(r, this.cfg);
     const people = peopleOf(r, this.cfg);
-    const groups = this.groupBy(this.svcs(r), r.per ?? 'year');
+    const groups = this.groupByInRange(this.svcs(r), r.per ?? 'year');
     const targets = (r.each ?? true) ? people.map((p) => [p]) : [people];
     for (const [per, svcs] of groups) {
       for (const t of targets) {
@@ -225,7 +250,7 @@ export class Checker {
     const info: string[] = [];
     const [a, b] = r.pair;
     const min = r.min ?? 1;
-    for (const [per, svcs] of this.groupBy(this.svcs(r), r.per ?? 'quarter')) {
+    for (const [per, svcs] of this.groupByInRange(this.svcs(r), r.per ?? 'quarter')) {
       const hits = svcs
         .filter(
           (s) =>
@@ -246,7 +271,7 @@ export class Checker {
       r.roles ?? [...this.cfg.roles.values()].filter((x) => !x.input).map((x) => x.name);
     const exclude = new Set(expand(this.cfg, r.exclude));
     const tol = parseInt(String(r.tolerance ?? 1), 10);
-    const groups = this.groupBy(this.svcs(r), r.per ?? 'quarter');
+    const groups = this.groupByInRange(this.svcs(r), r.per ?? 'quarter');
     for (const role of roles) {
       const members = this.cfg.roles.get(role)!.pool.filter((p) => !exclude.has(p));
       for (const [per, svcs] of groups) {
@@ -272,7 +297,7 @@ export class Checker {
     const per = r.per ?? 'quarter';
     const ignore = new Set<string>(r.ignore_roles ?? []);
     const tol = parseInt(String(r.tolerance ?? 2), 10);
-    const groups = this.groupBy(this.svcs(r), per);
+    const groups = this.groupByInRange(this.svcs(r), per);
     const load = new Map<string, Counter>();
     for (const [q, svcs] of groups) {
       for (const s of svcs)
@@ -304,7 +329,7 @@ export class Checker {
     const info: string[] = [];
     const ignore = new Set<string>(r.ignore_roles ?? []);
     const people = new Set(expand(this.cfg, r.people));
-    for (const [per, svcs] of this.groupBy(this.svcs(r), r.per ?? 'quarter')) {
+    for (const [per, svcs] of this.groupByInRange(this.svcs(r), r.per ?? 'quarter')) {
       const c = new Counter();
       for (const s of svcs)
         for (const role of s.roles) {
@@ -329,6 +354,7 @@ export class Checker {
     for (let i = 0; i + 1 < sundays.length; i++) {
       const a = sundays[i]!;
       const b = sundays[i + 1]!;
+      if (!this.inCheckRange(a) && !this.inCheckRange(b)) continue;
       for (const role of roles) {
         const wb = new Set(this.who(b, role));
         // Python 用 set 交集，順序不固定；這裡照 a 的順序
@@ -377,8 +403,9 @@ export function report(
   a: Assignment,
   warnings: string[],
   header = '',
+  range: DateRange = {},
 ): Report {
-  const { results, general } = new Checker(cfg, services, cells, a).run();
+  const { results, general } = new Checker(cfg, services, cells, a, range).run();
   const lines: string[] = header ? [header] : [];
   const hardFail = results.some((r) => r.problems.length && r.hard) || general.length > 0;
   lines.push('## 逐條檢查\n');

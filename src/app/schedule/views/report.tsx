@@ -1,6 +1,8 @@
 /** @jsxImportSource hono/jsx/dom */
 // 檢查報告元件（「檢查」頁與「排班」結果共用）。
 import type { Report } from '../../../schedule/check';
+import type { ScopeSelection } from '../../../schedule/range';
+import { ScopePicker } from './scope';
 
 interface ReportProps {
   year: number;
@@ -83,13 +85,45 @@ export function ReportView({ year, report: rep, onDownload }: ReportProps) {
   );
 }
 
-export function CheckView(props: ReportProps) {
+export interface CheckViewProps {
+  year: number;
+  scope: ScopeSelection;
+  report: Report | null;
+  rangeError?: string;
+  onScopeChange: (next: ScopeSelection) => void;
+  onDownload: (name: string, content: BlobPart, type: string) => void;
+}
+
+export function CheckView({
+  year,
+  scope,
+  report: rep,
+  rangeError,
+  onScopeChange,
+  onDownload,
+}: CheckViewProps) {
   return (
     <div>
       <p class="muted">
         逐條檢查表上現在的內容（不管是程式排的還是人手改的）。檢查的程式跟排班的程式是分開寫的，才抓得到排班的錯。
       </p>
-      <ReportView {...props} />
+      <div class="panel">
+        <h3>檢查哪段時間</h3>
+        <ScopePicker
+          year={year}
+          name="check-scope"
+          value={scope}
+          onChange={(patch) => onScopeChange({ ...scope, ...patch })}
+        />
+        <p class="muted">
+          「每季」規則只檢查選到的範圍，「每年」規則照樣看全年；範圍外（還沒排的季）不會列成沒做到，也不會算進要注意的地方。
+        </p>
+      </div>
+      {rangeError ? (
+        <p class="bad">{rangeError}</p>
+      ) : rep ? (
+        <ReportView year={year} report={rep} onDownload={onDownload} />
+      ) : null}
     </div>
   );
 }
