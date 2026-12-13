@@ -155,10 +155,12 @@ export const scheduleMembers = sqliteTable('schedule_members', {
 });
 
 /**
- * One configuration per year; `version` guards concurrent config edits.
- * The `schedule_*` tables below hold the configuration row by row (edited with the workbench forms);
- * `config_yaml` is generated from them on every save and is what the solver, checker and public pages read.
- * `normalized_at` is null for years created before the tables existed; they are filled on first read.
+ * One row per year; `version` guards concurrent config edits.
+ * The `schedule_*` tables below are the only copy of the configuration (edited with the workbench
+ * forms); YAML is generated from them for export and never stored.
+ * `config_yaml` only matters for years created before the tables existed (`normalized_at` null):
+ * on first read it is split into the tables and cleared to ''. Kept NOT NULL on purpose: making it
+ * nullable needs a table rebuild, and on D1 dropping schedule_years would cascade-delete every year.
  */
 export const scheduleYears = sqliteTable('schedule_years', {
   year: integer('year').primaryKey(),

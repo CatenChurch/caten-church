@@ -23,7 +23,7 @@ import {
   toYaml,
 } from '../../schedule/normalize';
 import type { Table } from '../../schedule/cells';
-import { type SheetCell, fixedOf, prepareSheet } from '../../schedule/sheet';
+import { type SheetCell, fixedOf, prepareForm } from '../../schedule/sheet';
 import type { Report } from '../../schedule/check';
 import { type LinearModel, W_UNFILLED } from '../../schedule/model';
 import { type ThemePref, getPref, setPref } from './theme';
@@ -240,7 +240,10 @@ async function loadYear() {
   state.data = await api<YearData>('GET', `/years/${state.year}`);
   state.table = new Map(state.data.cells.map((c) => [cellKey(c.date, c.role), c.names]));
   try {
-    state.prep = prepareSheet(state.data.yaml, state.data.cells);
+    // 設定讀得懂就從表單格式組；讀不懂的舊資料用 YAML 讀，讓錯誤訊息顯示出來
+    state.prep = state.data.config
+      ? prepareForm(state.data.config, state.data.cells)
+      : prepare(state.data.yaml);
     state.prepError = '';
     const roles = [...state.prep.cfg.roles.values()];
     if (!state.solveForm.roles.length)

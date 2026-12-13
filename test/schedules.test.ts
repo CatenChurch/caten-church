@@ -496,6 +496,34 @@ describe('service schedules integration', () => {
     const y = (await res.json()) as { version: number; config: { roles: unknown[] } };
     expect(y.version).toBe(1);
     expect(y.config.roles).toHaveLength(2);
+    // 拆進資料表後，舊的 YAML 就不再存著
+    const [row] = await db()
+      .select()
+      .from(schema.scheduleYears)
+      .where(eq(schema.scheduleYears.year, 2026));
+    expect(row?.configYaml).toBe('');
+    expect(row?.normalizedAt).not.toBeNull();
+  });
+
+  it('keeps the settings only in the tables: no YAML is stored when creating or saving', async () => {
+    const admin = await createAdmin('pastor');
+    const cookie = await signInAs(admin.id);
+    await apiReq('POST', '/api/schedules/years', { year: 2027, yaml: SAMPLE_YAML }, cookie);
+    const stored = async () =>
+      (await db().select().from(schema.scheduleYears).where(eq(schema.scheduleYears.year, 2027)))[0]
+        ?.configYaml;
+    expect(await stored()).toBe('');
+    const res = await apiReq(
+      'PUT',
+      '/api/schedules/years/2027/config/events',
+      { items: [{ date: '3/28', name: '復活節' }], version: 1 },
+      cookie,
+    );
+    expect(res.status).toBe(200);
+    expect(await stored()).toBe('');
+    // 公開頁照樣從資料表組出聚會和行事曆
+    const pub = await loadPublicSchedule(env.DB, 2027);
+    expect(pub?.services.find((s) => s.date === '2027-03-28')?.tags).toEqual(['復活節']);
   });
 
   it('writes no change log when a save is rejected as stale', async () => {

@@ -1,6 +1,6 @@
 // 設定的「表單格式」：人員群組、崗位、行事曆、不能服事、特別聚會、規則各自一張清單。
 // 資料庫照這個格式一筆一筆存（見 src/db/schema.ts 的 schedule_* 資料表），畫面也照這個格式做表單。
-// 排班、檢查、公開服事表仍然讀 YAML：每次存檔都用 toYaml() 從表單格式產生 schedule_years.config_yaml。
+// 排班、檢查、公開服事表用 sheet.ts 的 prepareForm() 從這個格式組出設定；YAML 只用在匯出入。
 // 指定格子不是設定，是服事表上鎖住的格子（schedule_cells.locked），見 sheet.ts；
 // 只有 YAML 匯出入（plugin 的格式）時才以 `fixed:` 出現，這裡負責讀寫那一段。
 // 前端和後端共用這支檔案，所以不能用到 Node 或 Workers 才有的東西。
@@ -323,7 +323,7 @@ export function checkDuplicates(f: FormConfig) {
   );
 }
 
-/** 檢查表單格式能不能變成可以排班的設定檔；不行就丟出中文的錯誤訊息。 */
+/** 檢查表單格式能不能變成可以排班的設定；不行就丟出中文的錯誤訊息。回傳對應的 YAML（測試和匯出用）。 */
 const TIME_RANGE = /^([01]?\d|2[0-3]):[0-5]\d\s*[-~～–]\s*([01]?\d|2[0-3]):[0-5]\d$/;
 
 export function validateForm(f: FormConfig): string {
