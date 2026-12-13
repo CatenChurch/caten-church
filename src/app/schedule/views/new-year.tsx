@@ -1,7 +1,7 @@
 /** @jsxImportSource hono/jsx/dom */
 // 「＋ 新年度」頁：建立新年度設定，可從目前年度複製 YAML 並替換年份。
-import { render, useState } from 'hono/jsx/dom';
-import { api, errorMessage } from '../api';
+import { useState } from 'hono/jsx/dom';
+import { errorMessage, useApi } from '../api';
 import { tell } from '../dialog';
 import { yamlForYear } from '../year';
 
@@ -21,12 +21,8 @@ export function defaultNewYear(existingYears: number[]): number {
   return Math.max(...have) + 1;
 }
 
-/** 掛到舊的工作台畫面裡（其他頁還沒改成元件之前用）。 */
-export function mountNewYear(el: HTMLElement, props: Props) {
-  render(<NewYear {...props} />, el);
-}
-
 export function NewYear({ isAdmin, existingYears, copyFrom }: Props) {
+  const api = useApi();
   const [year, setYear] = useState(String(defaultNewYear(existingYears)));
   const [yaml, setYaml] = useState('');
   const [saving, setSaving] = useState(false);
@@ -34,7 +30,7 @@ export function NewYear({ isAdmin, existingYears, copyFrom }: Props) {
   const submit = async () => {
     setSaving(true);
     try {
-      await api('POST', '/years', { year: Number(year), yaml });
+      await api.createYear(Number(year), yaml);
       location.search = `?year=${year}`;
     } catch (e) {
       await tell(errorMessage(e));

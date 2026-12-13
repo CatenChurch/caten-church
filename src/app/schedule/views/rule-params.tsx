@@ -2,7 +2,7 @@
 // 一條規則的「種類＋寫法」：照 src/schedule/rule-form.ts 的欄位表畫表單，不用再手寫 YAML。
 // 表單沒照顧到的欄位放在「其他寫法」，原樣保留。改動直接寫回 row（工作台的草稿）。
 import { dump as yamlDump, load as yamlLoad } from 'js-yaml';
-import { render, useState } from 'hono/jsx/dom';
+import { useState } from 'hono/jsx/dom';
 import type { RuleRow } from '../../../schedule/normalize';
 import {
   COND_FIELDS,
@@ -41,10 +41,6 @@ interface Props {
   roles: string[];
   editable: boolean;
   onBad: (msg: string) => void;
-}
-
-export function mountRuleParams(el: HTMLElement, props: Props) {
-  render(<RuleParams {...props} />, el);
 }
 
 const listText = (v: unknown) => asStrings(v).join('、');

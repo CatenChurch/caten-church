@@ -1,6 +1,6 @@
 /** @jsxImportSource hono/jsx/dom */
 // 「設定」頁：分區表單（不能服事、行事曆、指定格子、規則、群組、崗位、特別聚會）、提出新規則、進階 YAML。
-import { render, useRef, useState } from 'hono/jsx/dom';
+import { useRef, useState } from 'hono/jsx/dom';
 import { splitNames } from '../../../schedule/config';
 import {
   type EventRow,
@@ -19,7 +19,7 @@ import {
 } from '../../../schedule/normalize';
 import { prepare } from '../../../schedule/pipeline';
 import { type SheetCell, fixedOf } from '../../../schedule/sheet';
-import { ApiError, api, errorMessage } from '../api';
+import { ApiError, errorMessage, useApi } from '../api';
 import { ask } from '../dialog';
 import { onChecked, onValue } from '../dom';
 import { fmtTime } from '../time';
@@ -364,6 +364,7 @@ function SectionEditor<T>(props: SectionEditorProps<T>) {
 }
 
 function ProposeRulePanel(props: { year: number; onProposed: (flash: string) => Promise<void> }) {
+  const api = useApi();
   const [text, setText] = useState('');
   const [err, setErr] = useState('');
 
@@ -371,7 +372,7 @@ function ProposeRulePanel(props: { year: number; onProposed: (flash: string) => 
     const trimmed = text.trim();
     if (!trimmed) return;
     try {
-      const r = await api<{ id: string }>('POST', `/years/${props.year}/rules`, { text: trimmed });
+      const r = await api.proposeRule(props.year, trimmed);
       setText('');
       setErr('');
       await props.onProposed(`已提出規則 ${r.id}，等管理員處理`);
@@ -414,6 +415,7 @@ function AdvancedYamlPanel(props: {
   onImported: (flash: string) => Promise<void>;
   onFailWrite: (err: unknown) => Promise<void>;
 }) {
+  const api = useApi();
   const [yaml, setYaml] = useState(props.yaml);
   const [msg, setMsg] = useState<{ text: string; tone: 'muted' | 'good' | 'bad' }>({
     text: props.prepError ? `目前的設定有問題：${props.prepError}` : '',
@@ -438,11 +440,7 @@ function AdvancedYamlPanel(props: {
     if (!validate()) return;
     if (!(await ask('整份匯入會換掉上面各區的全部設定和指定格子，確定嗎？'))) return;
     try {
-      await api('PUT', `/years/${props.year}/config`, {
-        yaml,
-        version: props.version,
-        summary: '匯入整份設定檔',
-      });
+      await api.importConfig(props.year, yaml, props.version, '匯入整份設定檔');
       await props.onImported('設定已匯入');
     } catch (e) {
       await props.onFailWrite(e);
@@ -496,7 +494,7 @@ export interface ConfigViewProps {
   config: FormConfig | null;
   cells: SheetCell[];
   updatedAt: string;
-  updatedBy: string;
+  updatedBy: string | null;
   prepError: string;
   meEmail: string;
   isAdmin: boolean;
@@ -505,12 +503,8 @@ export interface ConfigViewProps {
   onFailWrite: (err: unknown) => Promise<void>;
 }
 
-/** 掛到舊的工作台畫面裡（外殼還沒改成元件之前用）。 */
-export function mountConfig(el: HTMLElement, props: ConfigViewProps) {
-  render(<ConfigView {...props} />, el);
-}
-
 export function ConfigView(props: ConfigViewProps) {
+  const api = useApi();
   const { year, version, yaml, config: c, cells, isAdmin } = props;
   const advanced = (
     <AdvancedYamlPanel
@@ -568,7 +562,7 @@ export function ConfigView(props: ConfigViewProps) {
         roles={roleNames}
         canEdit={canEdit}
         save={async (draft) => {
-          await api('PUT', `/years/${year}/config/${section}`, { items: draft, version });
+          await api.saveSection(year, section, draft, version);
         }}
         onSaved={props.onSaved}
         onFailWrite={props.onFailWrite}
@@ -677,7 +671,7 @@ export function ConfigView(props: ConfigViewProps) {
         roles={roleNames}
         canEdit
         save={async (draft) => {
-          await api('PUT', `/years/${year}/fixed`, { items: draft, expect: fixedRows });
+          await api.saveFixed(year, draft, fixedRows);
         }}
         onSaved={props.onSaved}
         onFailWrite={props.onFailWrite}

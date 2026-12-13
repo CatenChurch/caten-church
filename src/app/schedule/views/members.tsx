@@ -1,43 +1,31 @@
 /** @jsxImportSource hono/jsx/dom */
 // 「成員」頁：第一個改成元件的頁面（spike）。資料和畫面狀態都在元件裡，改動只重畫這一頁。
-import { render, useEffect, useState } from 'hono/jsx/dom';
-import { api, errorMessage } from '../api';
+import { useEffect, useState } from 'hono/jsx/dom';
+import type { Member } from '../../../schedule/api-types';
+import { errorMessage, useApi } from '../api';
 import { ask, tell } from '../dialog';
 import { onValue } from '../dom';
-
-export interface Member {
-  email: string;
-  name: string;
-  role: string;
-  invited_by: string;
-  created_at: string;
-}
 
 const ROLE_NAME: Record<string, string> = { admin: '管理員', scheduler: '排班者' };
 
 interface Props {
   me: string;
-  initial: Member[];
   onFlash: (msg: string) => void;
 }
 
-/** 掛到舊的工作台畫面裡（其他頁還沒改成元件之前用）。 */
-export function mountMembers(el: HTMLElement, props: Props) {
-  render(<Members {...props} />, el);
-}
-
 export function Members(props: Props) {
-  const [members, setMembers] = useState(props.initial);
+  const api = useApi();
+  const [members, setMembers] = useState<Member[]>([]);
   const [form, setForm] = useState({ email: '', name: '', role: 'scheduler' });
-  const reload = async () => setMembers(await api<Member[]>('GET', '/members'));
+  const reload = async () => setMembers(await api.listMembers());
   useEffect(() => {
-    if (!props.initial.length) reload().catch((e) => tell(errorMessage(e)));
+    reload().catch((e) => tell(errorMessage(e)));
   }, []);
 
   const invite = async (e: Event) => {
     e.preventDefault();
     try {
-      await api('POST', '/members', form);
+      await api.inviteMember(form);
       await reload();
       props.onFlash(`已邀請 ${form.email}`);
       setForm({ email: '', name: '', role: form.role });
@@ -48,7 +36,7 @@ export function Members(props: Props) {
   const remove = async (email: string) => {
     if (!(await ask(`要移除 ${email} 嗎？`, { ok: '移除' }))) return;
     try {
-      await api('DELETE', `/members/${encodeURIComponent(email)}`);
+      await api.removeMember(email);
       await reload();
     } catch (err) {
       await tell(errorMessage(err));

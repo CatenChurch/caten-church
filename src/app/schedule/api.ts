@@ -1,4 +1,22 @@
-// 工作台呼叫 /api/schedules/* 的小工具。錯誤一律丟 ApiError，409 代表別人同時改過。
+// 工作台呼叫 /api/schedules/* 的強型別介面與 Context（Composition Root 注入，零 `as`）。
+import { createContext, useContext } from 'hono/jsx/dom';
+import {
+  type CalendarStatus,
+  type CellPatch,
+  type ChangeRow,
+  type Me,
+  type Member,
+  type YearData,
+  type YearSummary,
+  parseCalendarStatus,
+  parseChanges,
+  parseMe,
+  parseMembers,
+  parseRuleCreated,
+  parseYearData,
+  parseYears,
+} from '../../schedule/api-types';
+import type { FixedRow, FormConfig, Section } from '../../schedule/normalize';
 import { isRecord } from './dom';
 
 export class ApiError extends Error {
@@ -13,7 +31,9 @@ export class ApiError extends Error {
 
 export const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+export type JsonRequester = (method: string, path: string, body?: unknown) => Promise<unknown>;
+
+export async function requestJson(method: string, path: string, body?: unknown): Promise<unknown> {
   const res = await fetch(`/api/schedules${path}`, {
     method,
     headers: body ? { 'content-type': 'application/json' } : {},
@@ -25,5 +45,72 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
     const msg = typeof obj.error === 'string' ? obj.error : `出錯了（${res.status}）`;
     throw new ApiError(res.status, msg, obj);
   }
-  return data as T;
+  return data;
 }
+
+export interface ScheduleApi {
+  getMe: () => Promise<Me>;
+  listYears: () => Promise<YearSummary[]>;
+  getYear: (year: number) => Promise<YearData>;
+  createYear: (year: number, yaml: string) => Promise<void>;
+  patchCells: (
+    year: number,
+    payload: { changes: CellPatch[]; summary: string; action?: string; report?: string },
+  ) => Promise<void>;
+  saveSection: <K extends Section>(
+    year: number,
+    section: K,
+    items: readonly FormConfig[K][number][],
+    version: number,
+  ) => Promise<void>;
+  saveFixed: (year: number, items: FixedRow[], expect: FixedRow[]) => Promise<void>;
+  proposeRule: (year: number, text: string) => Promise<{ id: string }>;
+  importConfig: (year: number, yaml: string, version: number, summary: string) => Promise<void>;
+  listMembers: () => Promise<Member[]>;
+  inviteMember: (form: { email: string; name: string; role: string }) => Promise<void>;
+  removeMember: (email: string) => Promise<void>;
+  listChanges: (year: number) => Promise<ChangeRow[]>;
+  getCalendar: (year: number) => Promise<CalendarStatus>;
+  syncCalendar: (year: number) => Promise<CalendarStatus>;
+}
+
+export function createScheduleApi(request: JsonRequester = requestJson): ScheduleApi {
+  return {
+    getMe: async () => parseMe(await request('GET', '/me')),
+    listYears: async () => parseYears(await request('GET', '/years')),
+    getYear: async (year) => parseYearData(await request('GET', `/years/${year}`)),
+    createYear: async (year, yaml) => {
+      await request('POST', '/years', { year, yaml });
+    },
+    patchCells: async (year, payload) => {
+      await request('PATCH', `/years/${year}/cells`, payload);
+    },
+    saveSection: async (year, section, items, version) => {
+      await request('PUT', `/years/${year}/config/${section}`, { items, version });
+    },
+    saveFixed: async (year, items, expect) => {
+      await request('PUT', `/years/${year}/fixed`, { items, expect });
+    },
+    proposeRule: async (year, text) =>
+      parseRuleCreated(await request('POST', `/years/${year}/rules`, { text })),
+    importConfig: async (year, yaml, version, summary) => {
+      await request('PUT', `/years/${year}/config`, { yaml, version, summary });
+    },
+    listMembers: async () => parseMembers(await request('GET', '/members')),
+    inviteMember: async (form) => {
+      await request('POST', '/members', form);
+    },
+    removeMember: async (email) => {
+      await request('DELETE', `/members/${encodeURIComponent(email)}`);
+    },
+    listChanges: async (year) => parseChanges(await request('GET', `/years/${year}/changes`)),
+    getCalendar: async (year) =>
+      parseCalendarStatus(await request('GET', `/years/${year}/calendar`)),
+    syncCalendar: async (year) =>
+      parseCalendarStatus(await request('POST', `/years/${year}/calendar/sync`)),
+  };
+}
+
+export const defaultApi = createScheduleApi();
+export const ApiContext = createContext<ScheduleApi>(defaultApi);
+export const useApi = () => useContext(ApiContext);

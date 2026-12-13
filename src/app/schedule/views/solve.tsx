@@ -1,6 +1,7 @@
 /** @jsxImportSource hono/jsx/dom */
 // 「排班」頁：選擇崗位、日期範圍與時間上限，在瀏覽器 Web Worker 求解並預覽差異後寫回服事表。
-import { render, useRef, useState } from 'hono/jsx/dom';
+import { useRef, useState } from 'hono/jsx/dom';
+import type { CellPatch } from '../../../schedule/api-types';
 import type { Table } from '../../../schedule/cells';
 import type { Report } from '../../../schedule/check';
 import { cellKey, label } from '../../../schedule/config';
@@ -15,7 +16,7 @@ import {
   prepareSolve,
   quarterRange,
 } from '../../../schedule/pipeline';
-import { api, errorMessage } from '../api';
+import { errorMessage, useApi } from '../api';
 import { ask, tell } from '../dialog';
 import { onValue } from '../dom';
 import { QuarterTabs, ScheduleGrid } from './grid';
@@ -43,13 +44,6 @@ export interface SolveForm {
   to: string;
 }
 
-export interface SolveChange {
-  date: string;
-  role: string;
-  names: string[];
-  expect: string[];
-}
-
 export interface SolveResult {
   job: SolveJob;
   report: Report;
@@ -57,7 +51,7 @@ export interface SolveResult {
   relaxed: boolean;
   proposal: Table;
   snapshot: Table;
-  changes: SolveChange[];
+  changes: CellPatch[];
 }
 
 export interface RunningSolve {
@@ -209,12 +203,8 @@ export interface SolveViewProps {
   onFailWrite: (err: unknown) => Promise<void>;
 }
 
-/** 掛到舊的工作台畫面裡（其他頁還沒改成元件之前用）。 */
-export function mountSolve(el: HTMLElement, props: SolveViewProps) {
-  render(<SolveView {...props} />, el);
-}
-
 export function SolveView(props: SolveViewProps) {
+  const api = useApi();
   const { year, prep, table } = props;
   const runner = props.runSolve ?? runBrowserWorker;
   const [quarter, setQuarter] = useState(props.quarter);
@@ -302,7 +292,7 @@ export function SolveView(props: SolveViewProps) {
           '\n';
         const { assignment, report } = finishSolve(prep, job, model, r.values, header);
         const proposal = assignmentToTable(prep, assignment);
-        const changes: SolveChange[] = [];
+        const changes: CellPatch[] = [];
         for (const [, cell] of job.cells) {
           if (cell.locked !== null) continue;
           const k = cellKey(cell.service.date, cell.role);
@@ -345,7 +335,7 @@ export function SolveView(props: SolveViewProps) {
       return;
     }
     try {
-      await api('PATCH', `/years/${year}/cells`, {
+      await api.patchCells(year, {
         changes: r.changes,
         action: 'solve',
         report: r.report.markdown,
