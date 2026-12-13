@@ -1,5 +1,5 @@
-// 排服事表 API 前後端共用的 Zod Schema 與型別（Single Source of Truth，零 `as`）。
-import { z } from 'zod';
+// 排服事表 API 前後端共用的 Zod Schema 與型別（Single Source of Truth，零 `as`；用 zod/mini 確保可 tree-shake）。
+import * as z from 'zod/mini';
 import type { FormConfig } from './normalize';
 
 const RuleStatusSchema = z.enum(['active', 'pending', 'disabled']);
@@ -43,14 +43,14 @@ const RuleRowSchema = z.object({
   id: z.string(),
   text: z.string(),
   type: z.string(),
-  hard: z.boolean().nullable(),
-  weight: z.number().nullable(),
+  hard: z.nullable(z.boolean()),
+  weight: z.nullable(z.number()),
   status: RuleStatusSchema,
   params: z.record(z.string(), z.unknown()),
   proposedBy: z.string(),
 });
 
-export const FormConfigSchema: z.ZodType<FormConfig> = z.object({
+export const FormConfigSchema: z.ZodMiniType<FormConfig> = z.object({
   year: z.number(),
   groups: z.array(GroupRowSchema),
   roles: z.array(RoleRowSchema),
@@ -67,8 +67,8 @@ export type ScheduleRole = z.infer<typeof ScheduleRoleSchema>;
 
 export const MeSchema = z.object({
   email: z.string(),
-  name: z.string().catch(''),
-  role: ScheduleRoleSchema.catch('scheduler'),
+  name: z.catch(z.string(), ''),
+  role: z.catch(ScheduleRoleSchema, 'scheduler'),
 });
 export type Me = z.infer<typeof MeSchema>;
 
@@ -78,12 +78,13 @@ export type YearSummary = z.infer<typeof YearSummarySchema>;
 export const CellRowSchema = z.object({
   date: z.string(),
   role: z.string(),
-  names: z
-    .array(z.unknown())
-    .transform((xs) => xs.filter((x): x is string => typeof x === 'string')),
+  names: z.pipe(
+    z.array(z.unknown()),
+    z.transform((xs) => xs.filter((x): x is string => typeof x === 'string')),
+  ),
   locked: z.coerce.boolean(),
-  updated_at: z.string().catch(''),
-  updated_by: z.string().nullable().catch(null),
+  updated_at: z.catch(z.string(), ''),
+  updated_by: z.catch(z.nullable(z.string()), null),
 });
 export type CellRow = z.infer<typeof CellRowSchema>;
 
@@ -91,20 +92,20 @@ export const YearDataSchema = z.object({
   year: z.number(),
   yaml: z.string(),
   /** 表單格式的設定；舊資料讀不懂時是 null */
-  config: FormConfigSchema.nullable().catch(null),
+  config: z.catch(z.nullable(FormConfigSchema), null),
   version: z.number(),
   updatedAt: z.string(),
-  updatedBy: z.string().nullable(),
+  updatedBy: z.nullable(z.string()),
   cells: z.array(CellRowSchema),
 });
 export type YearData = z.infer<typeof YearDataSchema>;
 
 export const MemberSchema = z.object({
   email: z.string(),
-  name: z.string().catch(''),
+  name: z.catch(z.string(), ''),
   role: z.string(),
-  invited_by: z.string().nullable().catch(null),
-  created_at: z.string().catch(''),
+  invited_by: z.catch(z.nullable(z.string()), null),
+  created_at: z.catch(z.string(), ''),
 });
 export type Member = z.infer<typeof MemberSchema>;
 
@@ -114,18 +115,18 @@ export const ChangeRowSchema = z.object({
   who: z.string(),
   action: z.string(),
   summary: z.string(),
-  detail: z.string().catch(''),
+  detail: z.catch(z.string(), ''),
 });
 export type ChangeRow = z.infer<typeof ChangeRowSchema>;
 
 export const CalendarStatusSchema = z.object({
   enabled: z.boolean(),
-  account: z.string().nullable(),
-  syncedAt: z.string().nullable(),
-  summary: z.string().nullable(),
-  pending: z.number().catch(0),
-  missing: z.array(z.string()).catch([]),
-  error: z.string().nullable(),
+  account: z.nullable(z.string()),
+  syncedAt: z.nullable(z.string()),
+  summary: z.nullable(z.string()),
+  pending: z.catch(z.number(), 0),
+  missing: z.catch(z.array(z.string()), []),
+  error: z.nullable(z.string()),
 });
 export type CalendarStatus = z.infer<typeof CalendarStatusSchema>;
 
@@ -141,21 +142,23 @@ export const CellPatchSchema = z.object({
 });
 export type CellPatch = z.infer<typeof CellPatchSchema>;
 
+const CoercedInt = z.pipe(z.coerce.number(), z.int());
+
 export const CreateYearBodySchema = z.object({
-  year: z.coerce.number().int(),
+  year: CoercedInt,
   yaml: z.string(),
 });
 
 export const ImportConfigBodySchema = z.object({
   yaml: z.string(),
-  version: z.coerce.number().int(),
-  summary: z.string().optional(),
+  version: CoercedInt,
+  summary: z.optional(z.string()),
 });
 
 export const SaveSectionBodySchema = z.object({
   items: z.unknown(),
-  version: z.coerce.number().int(),
-  summary: z.string().optional(),
+  version: CoercedInt,
+  summary: z.optional(z.string()),
 });
 
 export const ProposeRuleBodySchema = z.object({
@@ -164,26 +167,26 @@ export const ProposeRuleBodySchema = z.object({
 
 export const PatchCellsBodySchema = z.object({
   changes: z.array(CellPatchSchema),
-  summary: z.string().optional(),
-  action: z.enum(['cells', 'solve']).optional(),
-  report: z.string().optional(),
+  summary: z.optional(z.string()),
+  action: z.optional(z.enum(['cells', 'solve'])),
+  report: z.optional(z.string()),
 });
 
 export const SaveFixedBodySchema = z.object({
   items: z.unknown(),
-  expect: z.unknown().optional(),
-  summary: z.string().optional(),
+  expect: z.optional(z.unknown()),
+  summary: z.optional(z.string()),
 });
 
 export const InviteMemberBodySchema = z.object({
   email: z.string(),
-  name: z.string().optional(),
+  name: z.optional(z.string()),
   role: ScheduleRoleSchema,
 });
 
 // ---------- Boundary Parsers ----------
 
-export function parseWith<S extends z.ZodType>(
+export function parseWith<S extends z.ZodMiniType>(
   schema: S,
   raw: unknown,
   label: string,

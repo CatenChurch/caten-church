@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import type { z } from 'zod';
+import type * as z from 'zod/mini';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { getSettings, type AppContext, type AppEnv } from '../app';
 import {
@@ -102,7 +102,7 @@ function parseImport(text: string, year: number): { form: FormConfig; fixed: Fix
   });
 }
 
-async function readBody<S extends z.ZodType>(
+async function readBody<S extends z.ZodMiniType>(
   c: AppContext,
   schema: S,
   badMsg = '送來的資料格式不對',
