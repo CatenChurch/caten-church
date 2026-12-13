@@ -60,8 +60,15 @@ export function takeFlash(c: AppContext): Flash | null {
   if (!raw) return null;
   deleteCookie(c, FLASH_COOKIE, { path: '/' });
   try {
-    const value = JSON.parse(raw) as Partial<Flash>;
-    if ((value.type === 'notice' || value.type === 'alert') && typeof value.message === 'string') {
+    const value: unknown = JSON.parse(raw);
+    if (
+      typeof value === 'object' &&
+      value !== null &&
+      'type' in value &&
+      'message' in value &&
+      (value.type === 'notice' || value.type === 'alert') &&
+      typeof value.message === 'string'
+    ) {
       return { type: value.type, message: value.message };
     }
   } catch {

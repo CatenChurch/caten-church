@@ -31,7 +31,7 @@ export function groupByYear(rows: Album[]) {
  * `2026-01-31` → `2026-02-28` (a short month ends the period on its last day).
  */
 export function lockDueDate(eventDate: string) {
-  const [y, m, d] = eventDate.split('-').map(Number) as [number, number, number];
+  const [y = 0, m = 0, d = 1] = eventDate.split('-').map(Number);
   const nextMonth = new Date(Date.UTC(y, m, 1));
   const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
   nextMonth.setUTCDate(Math.min(d, lastDay));

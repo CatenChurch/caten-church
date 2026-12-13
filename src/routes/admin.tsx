@@ -25,6 +25,7 @@ admin.use('*', async (c, next) => {
   // Members are told the page does not exist rather than that it is forbidden
   if (!user.isAdmin) return c.notFound();
   await next();
+  return;
 });
 
 const adminCrumb = { label: '後台', href: '/admin' };

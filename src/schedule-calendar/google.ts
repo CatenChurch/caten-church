@@ -39,6 +39,15 @@ export interface OAuthClient {
 }
 
 /** Trades the stored refresh token for an access token. */
+export function isObj(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+async function readObj(res: Response): Promise<Record<string, unknown>> {
+  const parsed: unknown = await res.json().catch(() => ({}));
+  return isObj(parsed) ? parsed : {};
+}
+
 export async function refreshAccessToken(
   oauth: OAuthClient,
   refreshToken: string,
@@ -54,19 +63,16 @@ export async function refreshAccessToken(
       client_secret: oauth.clientSecret,
     }),
   });
-  const data = (await res.json().catch(() => ({}))) as {
-    access_token?: string;
-    error?: string;
-    error_description?: string;
-  };
-  if (!res.ok || !data.access_token) {
+  const data = await readObj(res);
+  const accessToken = typeof data.access_token === 'string' ? data.access_token : '';
+  if (!res.ok || !accessToken) {
+    const errCode = typeof data.error === 'string' ? data.error : undefined;
+    const errDesc = typeof data.error_description === 'string' ? data.error_description : undefined;
     const hint =
-      data.error === 'invalid_grant' ? '（授權已失效，請到後台重新連結 Google 行事曆）' : '';
-    throw new Error(
-      `Google 授權失敗：${data.error_description ?? data.error ?? res.status}${hint}`,
-    );
+      errCode === 'invalid_grant' ? '（授權已失效，請到後台重新連結 Google 行事曆）' : '';
+    throw new Error(`Google 授權失敗：${errDesc ?? errCode ?? res.status}${hint}`);
   }
-  return data.access_token;
+  return accessToken;
 }
 
 export function googleCalendarClient(
@@ -89,15 +95,19 @@ export function googleCalendarClient(
     });
   };
   const fail = async (res: Response, what: string) => {
-    const data = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
-    return new Error(`Google 行事曆${what}失敗（${res.status}）：${data.error?.message ?? ''}`);
+    const data = await readObj(res);
+    const msg =
+      isObj(data.error) && typeof data.error.message === 'string' ? data.error.message : '';
+    return new Error(`Google 行事曆${what}失敗（${res.status}）：${msg}`);
   };
   const q = '?sendUpdates=all';
   return {
     async insert(event) {
       const res = await call('POST', base + q, event);
       if (!res.ok) throw await fail(res, '新增活動');
-      return ((await res.json()) as { id: string }).id;
+      const body = await readObj(res);
+      if (typeof body.id !== 'string') throw new Error('Google 行事曆新增活動缺少 id');
+      return body.id;
     },
     async update(eventId, event) {
       const res = await call('PUT', `${base}/${encodeURIComponent(eventId)}${q}`, event);

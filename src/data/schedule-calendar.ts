@@ -205,7 +205,7 @@ export async function syncScheduleCalendar(
     for (const job of todo.slice(0, budget)) await job();
     result.pending = Math.max(0, todo.length - budget);
   } catch (e) {
-    result.error = (e as Error).message.slice(0, 500);
+    result.error = (e instanceof Error ? e.message : String(e)).slice(0, 500);
   }
   result.missing = [...missing].sort();
   const summary = `新增 ${result.inserted}、更新 ${result.updated}、取消 ${result.removed}`;
@@ -251,7 +251,8 @@ export async function calendarStatus(
     .limit(1);
   let missing: string[] = [];
   try {
-    missing = row?.missing ? (JSON.parse(row.missing) as string[]) : [];
+    const parsed: unknown = row?.missing ? JSON.parse(row.missing) : [];
+    missing = Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
   } catch {
     missing = [];
   }

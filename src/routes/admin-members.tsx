@@ -5,6 +5,7 @@ import { providerLabel } from '../auth/providers';
 import { listIdentities } from '../auth/users';
 import {
   PROFILE_LABELS,
+  profileInputFrom,
   readProfileForm,
   saveProfile,
   SEXES,
@@ -348,8 +349,7 @@ export function registerMemberRoutes(admin: Hono<AppEnv>, adminPage: AdminPage) 
     );
   }
 
-  const profileValues = (member: Member) =>
-    Object.fromEntries(PROFILE_FIELDS.map((field) => [field, member[field] ?? ''])) as ProfileInput;
+  const profileValues = (member: Member) => profileInputFrom((field) => member[field] ?? '');
 
   admin.get('/members/:id/edit', async (c) => {
     const member = await load(c);

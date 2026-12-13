@@ -169,7 +169,9 @@ export async function saveFixed(
   const after = new Map(items.map((r) => [`${r.date}|${r.role}`, r.names]));
   const diff = [...new Set([...before.keys(), ...after.keys()])]
     .map((k) => {
-      const [date, role] = k.split('|') as [string, string];
+      const i = k.indexOf('|');
+      const date = k.slice(0, i);
+      const role = k.slice(i + 1);
       return { date, role, from: before.get(k) ?? [], to: after.get(k) ?? [] };
     })
     .filter((d) => !sameNames(d.from, d.to));

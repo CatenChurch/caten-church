@@ -25,6 +25,17 @@ interface IdTokenClaims {
   name?: string;
 }
 
+export function parseIdTokenClaims(raw: unknown): IdTokenClaims {
+  if (typeof raw !== 'object' || raw === null) throw new Error('Invalid ID token claims');
+  const o = Object.fromEntries(Object.entries(raw));
+  return {
+    sub: typeof o.sub === 'string' ? o.sub : '',
+    email: typeof o.email === 'string' ? o.email : undefined,
+    email_verified: typeof o.email_verified === 'boolean' ? o.email_verified : undefined,
+    name: typeof o.name === 'string' ? o.name : undefined,
+  };
+}
+
 const google: SsoProvider = {
   id: 'google',
   label: '使用 Google 登入',
@@ -39,7 +50,7 @@ const google: SsoProvider = {
     const client = new Google(env.GOOGLE_CLIENT_ID!, env.GOOGLE_CLIENT_SECRET!, redirectUri);
     const tokens = await client.validateAuthorizationCode(code, codeVerifier);
     // The ID token comes straight from Google's token endpoint over TLS, so it is not re-verified.
-    const claims = decodeIdToken(tokens.idToken()) as IdTokenClaims;
+    const claims = parseIdTokenClaims(decodeIdToken(tokens.idToken()));
     return {
       provider: 'google',
       providerUserId: claims.sub,
@@ -63,7 +74,7 @@ const line: SsoProvider = {
   fetchProfile: async (env, redirectUri, code, codeVerifier) => {
     const client = new Line(env.LINE_CHANNEL_ID!, env.LINE_CHANNEL_SECRET!, redirectUri);
     const tokens = await client.validateAuthorizationCode(code, codeVerifier);
-    const claims = decodeIdToken(tokens.idToken()) as IdTokenClaims;
+    const claims = parseIdTokenClaims(decodeIdToken(tokens.idToken()));
     // The email scope needs LINE's approval and is not requested, so there is no email to trust.
     return {
       provider: 'line',
