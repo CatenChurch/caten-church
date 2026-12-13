@@ -1,14 +1,14 @@
 // 排服事表網站的畫面。沒有用框架：一個 state、每次改動整頁重畫。
 import { dump as yamlDump, load as yamlLoad } from 'js-yaml';
-import { cellKey, label, splitNames } from '../../schedule/config';
+import { cellKey, splitNames } from '../../schedule/config';
 import { fmtTime } from './time';
 import { ApiError, api, errorMessage } from './api';
 import { type ChangeRow, mountChanges } from './views/changes';
-import { mountGrid } from './views/grid';
 import { type Member, mountMembers } from './views/members';
 import { mountNewYear } from './views/new-year';
-import { mountCheck, mountReport } from './views/report';
+import { mountCheck } from './views/report';
 import { mountRuleParams } from './views/rule-params';
+import { type SolveForm, type SolveState, defaultSolveForm, mountSolve } from './views/solve';
 import { type CalendarStatus, mountTable } from './views/table';
 import { ask, tell } from './dialog';
 import {
@@ -29,20 +29,8 @@ import {
 import type { Table } from '../../schedule/cells';
 import { type SheetCell, fixedOf, prepareForm } from '../../schedule/sheet';
 import type { Report } from '../../schedule/check';
-import { type LinearModel, W_UNFILLED } from '../../schedule/model';
 import { type ThemePref, getPref, setPref } from './theme';
-import {
-  type Prepared,
-  type SolveJob,
-  assignmentToTable,
-  check,
-  finishSolve,
-  modelFor,
-  type DateRange,
-  prepare,
-  prepareSolve,
-  quarterRange,
-} from '../../schedule/pipeline';
+import { type Prepared, check, prepare } from '../../schedule/pipeline';
 
 // ---------- 小工具 ----------
 type Child = Node | string | number | null | undefined | false | Child[];
@@ -70,8 +58,6 @@ function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
-const sameNames = (a: string[] = [], b: string[] = []) =>
-  a.length === b.length && a.every((x, i) => x === b[i]);
 const ROLE_NAME = { admin: '管理員', scheduler: '排班者' } as const;
 
 // ---------- 狀態 ----------
@@ -89,47 +75,6 @@ interface YearData {
   updatedBy: string;
   cells: CellRow[];
 }
-interface SolveState {
-  running: boolean;
-  phase: string;
-  seconds: number;
-  best: number | null;
-  bound: number | null;
-  found: number;
-  result?: {
-    job: SolveJob;
-    report: Report;
-    message: string;
-    relaxed: boolean;
-    proposal: Table; // 只有這次排的格子
-    snapshot: Table; // 排班當下的表（寫回時用來偵測別人有沒有改過）
-    changes: Array<{ date: string; role: string; names: string[]; expect: string[] }>;
-  };
-  error?: string;
-}
-
-type SolveScope = 'year' | 'q1' | 'q2' | 'q3' | 'q4' | 'custom';
-const SCOPE_NAME: Record<SolveScope, string> = {
-  year: '全年',
-  q1: '第一季',
-  q2: '第二季',
-  q3: '第三季',
-  q4: '第四季',
-  custom: '自訂日期',
-};
-
-/** 排班表單選的日期範圍 */
-function solveRange(): DateRange {
-  const f = state.solveForm;
-  if (f.scope === 'year') return {};
-  if (f.scope === 'custom') return { from: f.from || undefined, to: f.to || undefined };
-  return quarterRange(state.year, Number(f.scope.slice(1)));
-}
-
-function rangeText(r: DateRange) {
-  if (!r.from && !r.to) return '全年';
-  return `${r.from ? label(r.from) : '年初'}～${r.to ? label(r.to) : '年底'}`;
-}
 
 interface State {
   me: null | { email: string; name: string; role: 'admin' | 'scheduler' };
@@ -142,17 +87,8 @@ interface State {
   view: string;
   quarter: number;
   checkReport: Report | null;
-  solveForm: {
-    roles: string[];
-    keep: string[];
-    time: number;
-    /** 排哪段時間：全年、某一季，或自訂日期 */
-    scope: SolveScope;
-    from: string;
-    to: string;
-  };
+  solveForm: SolveForm | null;
   solve: SolveState;
-  stop: null | (() => void);
   members: Member[];
   changes: ChangeRow[];
   flash: string;
@@ -172,16 +108,8 @@ const state: State = {
   view: location.hash.slice(1) || 'table',
   quarter: 1,
   checkReport: null,
-  solveForm: {
-    roles: [],
-    keep: [],
-    time: 60,
-    scope: 'year',
-    from: '',
-    to: '',
-  },
-  solve: { running: false, phase: '', seconds: 0, best: null, bound: null, found: 0 },
-  stop: null,
+  solveForm: null,
+  solve: { status: 'idle' },
   members: [],
   changes: [],
   flash: '',
@@ -220,12 +148,10 @@ async function loadYear() {
       ? prepareForm(state.data.config, state.data.cells)
       : prepare(state.data.yaml);
     state.prepError = '';
-    const roles = [...state.prep.cfg.roles.values()];
-    if (!state.solveForm.roles.length)
-      state.solveForm.roles = roles.filter((r) => !r.input).map((r) => r.name);
+    if (!state.solveForm) state.solveForm = defaultSolveForm(state.prep);
   } catch (e) {
     state.prep = null;
-    state.prepError = (e as Error).message;
+    state.prepError = errorMessage(e);
   }
   state.checkReport = null;
   state.calendar = await api<NonNullable<typeof state.calendar>>(
@@ -234,31 +160,12 @@ async function loadYear() {
   ).catch(() => null);
 }
 
-// ---------- 服事表格子 ----------
-function grid(opts: {
-  q: number;
-  table: Table;
-  editable?: boolean;
-  diff?: Map<string, { from: string[]; to: string[] }>;
-}) {
-  const el = h('div');
-  mountGrid(el, { prep: state.prep!, ...opts });
-  return el;
-}
-
 async function failWrite(e: unknown) {
   if (e instanceof ApiError && e.status === 409) {
     await tell(e.message);
     await loadYear();
   } else await tell(errorMessage(e));
   render();
-}
-
-// ---------- 報告 ----------
-function reportView(rep: Report) {
-  const el = h('div');
-  mountReport(el, { year: state.year!, report: rep, onDownload: download });
-  return el;
 }
 
 function download(name: string, content: BlobPart, type: string) {
@@ -270,209 +177,6 @@ function download(name: string, content: BlobPart, type: string) {
     a.remove();
     URL.revokeObjectURL(url);
   }, 1000);
-}
-
-// ---------- 排班 ----------
-function runWorker(
-  model: LinearModel,
-  timeLimit: number,
-  onUpdate: () => void,
-): Promise<{
-  status: string;
-  values: Float64Array | null;
-  objective: number | null;
-  stopped: boolean;
-}> {
-  return new Promise((resolve) => {
-    const w = new Worker('/schedules/assets/solver.js', { type: 'module' });
-    let last: Float64Array | null = null;
-    let lastObj: number | null = null;
-    const t0 = performance.now();
-    const tick = setInterval(() => {
-      state.solve.seconds = (performance.now() - t0) / 1000;
-      onUpdate();
-    }, 500);
-    const done = (r: {
-      status: string;
-      values: Float64Array | null;
-      objective: number | null;
-      stopped: boolean;
-    }) => {
-      clearInterval(tick);
-      w.terminate();
-      state.stop = null;
-      resolve(r);
-    };
-    state.stop = () =>
-      done({ status: last ? 'feasible' : 'none', values: last, objective: lastObj, stopped: true });
-    w.onmessage = (e) => {
-      const m = e.data;
-      if (m.type === 'improving') {
-        last = m.values;
-        lastObj = m.objective;
-        state.solve.found++;
-        state.solve.best = m.objective;
-        if (m.progress.bound !== null) state.solve.bound = Math.round(m.progress.bound);
-      } else if (m.type === 'progress') {
-        if (m.progress.bound !== null) state.solve.bound = Math.round(m.progress.bound);
-        if (m.progress.best !== null) state.solve.best = Math.round(m.progress.best);
-      } else if (m.type === 'done') {
-        done({ ...m.outcome, stopped: false });
-      } else if (m.type === 'error') {
-        state.solve.error = `求解器出錯：${m.message}`;
-        done({ status: 'none', values: null, objective: null, stopped: false });
-      }
-      onUpdate();
-    };
-    w.onerror = (e) => {
-      state.solve.error = `求解器載入失敗：${e.message}`;
-      done({ status: 'none', values: null, objective: null, stopped: false });
-    };
-    w.postMessage({ model, timeLimit });
-  });
-}
-
-async function startSolve() {
-  const prep = state.prep!;
-  const f = state.solveForm;
-  let job: SolveJob;
-  try {
-    const range = solveRange();
-    if (range.from && range.to && range.from > range.to)
-      throw new Error('開始日期要在結束日期之前');
-    job = prepareSolve(prep, state.table, { roles: f.roles, keep: f.keep, range });
-  } catch (e) {
-    return tell((e as Error).message);
-  }
-  const snapshot: Table = new Map(state.table);
-  state.solve = { running: true, phase: '排班中', seconds: 0, best: null, bound: null, found: 0 };
-  render();
-  const update = () => updateSolvePanel();
-  let why = '';
-  for (const relaxed of [false, true]) {
-    state.solve.phase = relaxed ? '「一定要」的規則互相衝突，改成盡量做到，重新排班中' : '排班中';
-    state.solve.best = null;
-    state.solve.bound = null;
-    const model = modelFor(prep, job, relaxed);
-    const r = await runWorker(model, f.time, update);
-    if (state.solve.error) break;
-    if (r.values) {
-      const quality =
-        r.status === 'optimal'
-          ? '最佳解'
-          : r.stopped
-            ? `按停止時最好的解（${state.solve.seconds.toFixed(0)} 秒）`
-            : `${f.time} 秒內找到的可行解`;
-      const message = why + quality;
-      const header =
-        `# ${state.year} 服事表排班結果\n\n- 這次排的崗位：${job.solveRoles.join('、')}\n- 這次排的日期：${rangeText(job.range)}（範圍外的格子照表上保留）\n- 保留表上已填的：${job.keepRoles.join('、')}\n- 結果：${message}` +
-        (relaxed ? '；**有「一定要」的規則做不到，見下方 ❌**' : '') +
-        '\n';
-      const { assignment, report } = finishSolve(prep, job, model, r.values, header);
-      const proposal = assignmentToTable(prep, assignment);
-      const changes = [];
-      for (const [, cell] of job.cells) {
-        if (cell.locked !== null) continue;
-        const k = cellKey(cell.service.date, cell.role);
-        const to = proposal.get(k) ?? [];
-        const from = snapshot.get(k) ?? [];
-        if (!sameNames(to, from))
-          changes.push({ date: cell.service.date, role: cell.role, names: to, expect: from });
-      }
-      state.solve = {
-        ...state.solve,
-        running: false,
-        result: { job, report, message, relaxed, proposal, snapshot, changes },
-      };
-      return render();
-    }
-    if (r.stopped) {
-      state.solve = {
-        ...state.solve,
-        running: false,
-        error: '還沒找到任何解就停止了，請給它多一點時間',
-      };
-      return render();
-    }
-    if (r.status !== 'infeasible') {
-      why = `${f.time} 秒內找不到全部做到的排法，改成盡量做到；`;
-    } else why = '「一定要」的規則互相衝突，改成盡量做到；';
-  }
-  state.solve = {
-    ...state.solve,
-    running: false,
-    error: state.solve.error ?? '排不出來，請看設定和警告訊息',
-  };
-  render();
-}
-
-async function writeBack() {
-  const r = state.solve.result!;
-  if (!r.changes.length) return tell('跟表上一樣，沒有要寫的');
-  const hard = r.report.hardFails;
-  if (
-    !(await ask(
-      `要把 ${r.changes.length} 格寫進 ${state.year} 年的服事表嗎？${hard ? `\n\n注意：還有 ${hard} 條「一定要」的規則沒做到。` : ''}`,
-      { ok: '寫進服事表' },
-    ))
-  )
-    return;
-  try {
-    await api('PATCH', `/years/${state.year}/cells`, {
-      changes: r.changes,
-      action: 'solve',
-      report: r.report.markdown,
-      summary: `排班寫回 ${r.changes.length} 格（${rangeText(r.job.range)}；${r.job.solveRoles.join('、')}）：${r.message}`,
-    });
-    await loadYear();
-    state.solve = { running: false, phase: '', seconds: 0, best: null, bound: null, found: 0 };
-    state.view = 'table';
-    location.hash = 'table';
-    setFlash(`已寫回 ${r.changes.length} 格`);
-  } catch (e) {
-    await failWrite(e);
-  }
-}
-
-function updateSolvePanel() {
-  const el = document.getElementById('solve-progress');
-  if (el) el.replaceWith(solveProgress());
-}
-
-/** 分數裡每一格空著扣 100,000，比「盡量」的規則重很多；先講還有幾格空著，比較好懂 */
-function scoreText(s: SolveState) {
-  if (!s.found || s.best === null) return '還在找第一個排法…';
-  const empty = Math.floor(s.best / W_UNFILLED);
-  const rest = s.best % W_UNFILLED;
-  const head = `已找到 ${s.found} 個越來越好的排法。`;
-  if (empty > 0) return head + `目前還有 ${empty} 格沒排到人，繼續找。`;
-  return (
-    head +
-    `每一格都排到人了；「盡量」的規則扣分 ${rest}` +
-    (s.bound !== null ? `（理論上最少 ${Math.max(0, s.bound)}）` : '') +
-    '，越低越好。'
-  );
-}
-
-function solveProgress() {
-  const s = state.solve;
-  return h(
-    'div',
-    { id: 'solve-progress', class: 'panel' },
-    h(
-      'p',
-      {},
-      h('span', { class: 'spinner' }),
-      ` ${s.phase}…已經 ${s.seconds.toFixed(0)} 秒（最多 ${state.solveForm.time} 秒）`,
-    ),
-    h('progress', { max: state.solveForm.time, value: Math.min(s.seconds, state.solveForm.time) }),
-    h('p', { class: 'muted' }, scoreText(s)),
-    h(
-      'button',
-      { onclick: () => state.stop?.(), disabled: !s.found || undefined },
-      '停止，用目前最好的結果',
-    ),
-  );
 }
 
 // ---------- 各頁 ----------
@@ -508,233 +212,36 @@ function viewTable() {
   return el;
 }
 
-function quarterTabs(onChange?: () => void) {
-  return h(
-    'div',
-    { class: 'tabs' },
-    [1, 2, 3, 4].map((q) =>
-      h(
-        'button',
-        {
-          class: q === state.quarter ? 'on' : '',
-          onclick: () => {
-            state.quarter = q;
-            onChange?.();
-            render();
-          },
-        },
-        `Q${q}`,
-      ),
-    ),
-  );
-}
-
 function viewSolve() {
   const prep = state.prep!;
-  const f = state.solveForm;
-  const s = state.solve;
-  const roles = [...prep.cfg.roles.values()].filter((r) => !r.input);
-  const toggle = (list: string[], v: string) =>
-    list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
-  const form = h(
-    'div',
-    { class: 'panel' },
-    h('h3', {}, '這次要排哪些崗位'),
-    h(
-      'div',
-      { class: 'checks' },
-      roles.map((r) =>
-        h(
-          'label',
-          {},
-          h('input', {
-            type: 'checkbox',
-            checked: f.roles.includes(r.name),
-            disabled: s.running || undefined,
-            onchange: () => {
-              f.roles = toggle(f.roles, r.name);
-              render();
-            },
-          }),
-          r.name,
-        ),
-      ),
-    ),
-    h('h3', {}, '排哪段時間'),
-    h(
-      'div',
-      { class: 'checks' },
-      (Object.keys(SCOPE_NAME) as SolveScope[]).map((k) =>
-        h(
-          'label',
-          {},
-          h('input', {
-            type: 'radio',
-            name: 'solve-scope',
-            checked: f.scope === k,
-            disabled: s.running || undefined,
-            onchange: () => {
-              f.scope = k;
-              render();
-            },
-          }),
-          SCOPE_NAME[k],
-        ),
-      ),
-    ),
-    f.scope === 'custom'
-      ? h(
-          'div',
-          { class: 'checks' },
-          h(
-            'label',
-            {},
-            '從 ',
-            h('input', {
-              type: 'date',
-              value: f.from,
-              min: `${state.year}-01-01`,
-              max: `${state.year}-12-31`,
-              disabled: s.running || undefined,
-              onchange: (e: Event) => {
-                f.from = (e.target as HTMLInputElement).value;
-              },
-            }),
-          ),
-          h(
-            'label',
-            {},
-            '到 ',
-            h('input', {
-              type: 'date',
-              value: f.to,
-              min: `${state.year}-01-01`,
-              max: `${state.year}-12-31`,
-              disabled: s.running || undefined,
-              onchange: (e: Event) => {
-                f.to = (e.target as HTMLInputElement).value;
-              },
-            }),
-          ),
-        )
-      : null,
-    h(
-      'p',
-      { class: 'muted' },
-      '範圍外的格子不會動，而且照樣算進每季次數、不連續等規則。例如只排第一季，第二到四季維持原樣。',
-    ),
-    h('h3', {}, '範圍內表上已經填好的要不要保留'),
-    h(
-      'p',
-      { class: 'muted' },
-      '勾了就不動範圍內已填的格子，只排空格；沒勾的會在範圍內重排。手填崗位（領唱等）和這次不排的崗位一定保留。',
-    ),
-    h(
-      'div',
-      { class: 'checks' },
-      f.roles.map((r) =>
-        h(
-          'label',
-          {},
-          h('input', {
-            type: 'checkbox',
-            checked: f.keep.includes(r),
-            disabled: s.running || undefined,
-            onchange: () => {
-              f.keep = toggle(f.keep, r);
-              render();
-            },
-          }),
-          r,
-        ),
-      ),
-    ),
-    h('h3', {}, '最多算多久'),
-    h(
-      'select',
-      {
-        disabled: s.running || undefined,
-        onchange: (e: Event) => {
-          f.time = Number((e.target as HTMLSelectElement).value);
-        },
-      },
-      [30, 60, 120, 300].map((t) =>
-        h('option', { value: t, selected: f.time === t || undefined }, `${t} 秒`),
-      ),
-    ),
-    h(
-      'p',
-      { class: 'muted' },
-      '排班在你的瀏覽器裡算，不會上傳。一整年大約一分鐘；比較舊的電腦或手機會慢一點，可以隨時按停止。',
-    ),
-    h(
-      'button',
-      {
-        class: 'primary',
-        disabled: s.running || !f.roles.length || undefined,
-        onclick: startSolve,
-      },
-      s.running ? '排班中…' : '開始排班',
-    ),
-  );
-  const out: Child[] = [form];
-  if (s.running) out.push(solveProgress());
-  if (s.error) out.push(h('p', { class: 'bad' }, s.error));
-  if (s.result) {
-    const r = s.result;
-    const diff = new Map(
-      r.changes.map((c) => [cellKey(c.date, c.role), { from: c.expect, to: c.names }]),
-    );
-    const merged: Table = new Map(r.snapshot);
-    for (const c of r.changes) merged.set(cellKey(c.date, c.role), c.names);
-    out.push(
-      h(
-        'div',
-        { class: 'panel' },
-        h('h2', {}, '排班結果（還沒寫進服事表）'),
-        h(
-          'p',
-          {},
-          r.message,
-          r.relaxed ? h('strong', { class: 'bad' }, '；有「一定要」的規則做不到，見下方 ❌') : null,
-        ),
-        h('p', {}, `跟表上比，有 ${r.changes.length} 格不一樣（黃色）。`),
-        h(
-          'div',
-          { class: 'toolbar' },
-          quarterTabs(),
-          h('span', { class: 'spacer' }),
-          h(
-            'button',
-            { class: 'primary', disabled: !r.changes.length || undefined, onclick: writeBack },
-            `寫進服事表（${r.changes.length} 格）`,
-          ),
-          h(
-            'button',
-            {
-              class: 'ghost',
-              onclick: () => {
-                state.solve = {
-                  running: false,
-                  phase: '',
-                  seconds: 0,
-                  best: null,
-                  bound: null,
-                  found: 0,
-                };
-                render();
-              },
-            },
-            '不要這個結果',
-          ),
-        ),
-        grid({ q: state.quarter, table: merged, diff }),
-        h('h3', {}, '逐條檢查'),
-        reportView(r.report),
-      ),
-    );
-  }
-  return out;
+  const el = h('div');
+  mountSolve(el, {
+    year: state.year,
+    quarter: state.quarter,
+    prep,
+    table: state.table,
+    initialForm: state.solveForm ?? defaultSolveForm(prep),
+    initialSolve: state.solve,
+    onQuarterChange: (q) => {
+      state.quarter = q;
+    },
+    onFormChange: (form) => {
+      state.solveForm = form;
+    },
+    onSolveChange: (solve) => {
+      state.solve = solve;
+    },
+    onDownload: download,
+    onWriteDone: async (count) => {
+      await loadYear();
+      state.solve = { status: 'idle' };
+      state.view = 'table';
+      location.hash = 'table';
+      setFlash(`已寫回 ${count} 格`);
+    },
+    onFailWrite: failWrite,
+  });
+  return el;
 }
 
 function viewCheck() {
