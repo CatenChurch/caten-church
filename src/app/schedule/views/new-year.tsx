@@ -1,7 +1,7 @@
 /** @jsxImportSource hono/jsx/dom */
 // 「＋ 新年度」頁：建立新年度設定，可從目前年度複製 YAML 並替換年份。
 import { render, useState } from 'hono/jsx/dom';
-import { api } from '../api';
+import { api, errorMessage } from '../api';
 import { tell } from '../dialog';
 import { yamlForYear } from '../year';
 
@@ -26,8 +26,8 @@ export function mountNewYear(el: HTMLElement, props: Props) {
   render(<NewYear {...props} />, el);
 }
 
-export function NewYear(props: Props) {
-  const [year, setYear] = useState(String(defaultNewYear(props.existingYears)));
+export function NewYear({ isAdmin, existingYears, copyFrom }: Props) {
+  const [year, setYear] = useState(String(defaultNewYear(existingYears)));
   const [yaml, setYaml] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -37,7 +37,7 @@ export function NewYear(props: Props) {
       await api('POST', '/years', { year: Number(year), yaml });
       location.search = `?year=${year}`;
     } catch (e) {
-      await tell((e as Error).message);
+      await tell(errorMessage(e));
     } finally {
       setSaving(false);
     }
@@ -46,7 +46,7 @@ export function NewYear(props: Props) {
   return (
     <div class="panel">
       <h2>建立新的一年</h2>
-      {!props.isAdmin ? (
+      {!isAdmin ? (
         <p class="muted">還沒有任何一年的資料，請教會管理員建立。</p>
       ) : (
         <div class="form-stack">
@@ -59,7 +59,9 @@ export function NewYear(props: Props) {
               class="field-year"
               type="number"
               value={year}
-              onInput={(e) => setYear((e.target as HTMLInputElement).value)}
+              onInput={(e) => {
+                if (e.currentTarget instanceof HTMLInputElement) setYear(e.currentTarget.value);
+              }}
             />
           </div>
           <div class="field-group">
@@ -69,12 +71,12 @@ export function NewYear(props: Props) {
             <p class="muted">
               貼上包含人員、崗位、規則與聚會日期的 YAML 設定檔，建立後就能開始排班與編輯。
             </p>
-            {props.copyFrom ? (
+            {copyFrom ? (
               <button
                 type="button"
-                onClick={() => setYaml(yamlForYear(props.copyFrom!.yaml, Number(year)))}
+                onClick={() => setYaml(yamlForYear(copyFrom.yaml, Number(year)))}
               >
-                複製 {props.copyFrom.year} 年的設定
+                複製 {copyFrom.year} 年的設定
               </button>
             ) : null}
             <textarea
@@ -83,7 +85,9 @@ export function NewYear(props: Props) {
               placeholder="貼上該年度的設定檔（YAML）"
               spellcheck={false}
               value={yaml}
-              onInput={(e) => setYaml((e.target as HTMLTextAreaElement).value)}
+              onInput={(e) => {
+                if (e.currentTarget instanceof HTMLTextAreaElement) setYaml(e.currentTarget.value);
+              }}
             />
           </div>
           <div class="form-actions">

@@ -2,7 +2,7 @@
 // 「變更紀錄」頁：列出該年度的設定、服事表與指定格子修改紀錄。
 import { render, useEffect, useState } from 'hono/jsx/dom';
 import { label } from '../../../schedule/config';
-import { api } from '../api';
+import { api, errorMessage } from '../api';
 import { tell } from '../dialog';
 import { fmtTime } from '../time';
 
@@ -20,12 +20,37 @@ interface Props {
   initial: ChangeRow[];
 }
 
+interface CellDiff {
+  date: string;
+  role: string;
+  from: string[];
+  to: string[];
+}
+
+function isStringArray(v: unknown): v is string[] {
+  return Array.isArray(v) && v.every((x) => typeof x === 'string');
+}
+
+function isCellDiff(v: unknown): v is CellDiff {
+  if (typeof v !== 'object' || v === null) return false;
+  return (
+    'date' in v &&
+    typeof v.date === 'string' &&
+    'role' in v &&
+    typeof v.role === 'string' &&
+    'from' in v &&
+    isStringArray(v.from) &&
+    'to' in v &&
+    isStringArray(v.to)
+  );
+}
+
 export function prettyDetail(c: { action: string; detail: string }): string {
   if (c.action !== 'cells') return c.detail;
   try {
-    return (
-      JSON.parse(c.detail) as Array<{ date: string; role: string; from: string[]; to: string[] }>
-    )
+    const parsed: unknown = JSON.parse(c.detail);
+    if (!Array.isArray(parsed) || !parsed.every(isCellDiff)) return c.detail;
+    return parsed
       .map(
         (x) =>
           `${label(x.date)} ${x.role}：${x.from.join('、') || '空白'} → ${x.to.join('、') || '空白'}`,
@@ -47,7 +72,7 @@ export function Changes(props: Props) {
     if (!props.initial.length && props.year) {
       api<ChangeRow[]>('GET', `/years/${props.year}/changes`)
         .then(setRows)
-        .catch((e) => tell((e as Error).message));
+        .catch((e) => tell(errorMessage(e)));
     }
   }, [props.year]);
 
