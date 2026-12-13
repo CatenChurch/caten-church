@@ -14,7 +14,6 @@ import {
   cellKey,
   label as formatScheduleDate,
   serviceQuarter,
-  splitKey,
   type Service,
 } from '../schedule/config';
 import { prepare, type Prepared } from '../schedule/pipeline';
@@ -252,9 +251,7 @@ export async function loadPublicYear(
     const services = prepared.services.map((s: Service) => {
       const cells: Record<string, string[]> = {};
       for (const role of roles) {
-        // Same as the workbench: a filled cell wins, otherwise the config's `fixed` assignment.
-        const k = cellKey(s.date, role);
-        const names = cellMap.get(k) ?? prepared.cfg.fixed.get(k);
+        const names = cellMap.get(cellKey(s.date, role));
         if (names?.length) cells[role] = names;
       }
       return {
@@ -307,7 +304,7 @@ export interface MemberDuty {
 
 /**
  * Finds upcoming service duties matching a member's profile display name.
- * Includes the config's `fixed` assignments (e.g. 主禮, 領唱), which are not stored as cells.
+ * Every cell, including 指定格子 (主禮, 領唱…), is a row in `schedule_cells`.
  */
 export async function findMemberUpcomingDuties(
   d1: D1Database,
@@ -317,53 +314,28 @@ export async function findMemberUpcomingDuties(
 ): Promise<MemberDuty[]> {
   const target = memberName.trim();
   if (!target) return [];
-  const db = drizzle(d1);
-  const [rows, yearRows] = await Promise.all([
-    db
-      .select({
-        year: scheduleCells.year,
-        date: scheduleCells.date,
-        role: scheduleCells.role,
-        names: scheduleCells.names,
-      })
-      .from(scheduleCells)
-      .where(gte(scheduleCells.date, todayYmd)),
-    db
-      .select({ year: scheduleYears.year, configYaml: scheduleYears.configYaml })
-      .from(scheduleYears)
-      .where(gte(scheduleYears.year, Number(todayYmd.slice(0, 4)))),
-  ]);
+  const rows = await drizzle(d1)
+    .select({
+      year: scheduleCells.year,
+      date: scheduleCells.date,
+      role: scheduleCells.role,
+      names: scheduleCells.names,
+    })
+    .from(scheduleCells)
+    .where(gte(scheduleCells.date, todayYmd));
 
-  // key: `${year}|${cellKey}` → names; filled cells override fixed assignments.
-  const all = new Map<string, { year: number; date: string; role: string; names: string[] }>();
-  for (const y of yearRows) {
-    let fixed: Map<string, string[]>;
-    try {
-      fixed = prepare(y.configYaml).cfg.fixed;
-    } catch {
-      continue;
-    }
-    for (const [k, names] of fixed) {
-      const [date, role] = splitKey(k);
-      if (date >= todayYmd) all.set(`${y.year}|${k}`, { year: y.year, date, role, names });
-    }
-  }
+  const all: Array<{ year: number; date: string; role: string; names: string[] }> = [];
   for (const row of rows) {
     try {
       const parsed = JSON.parse(row.names);
       if (!Array.isArray(parsed)) continue;
-      all.set(`${row.year}|${cellKey(row.date, row.role)}`, {
-        year: row.year,
-        date: row.date,
-        role: row.role,
-        names: parsed.map(String),
-      });
+      all.push({ year: row.year, date: row.date, role: row.role, names: parsed.map(String) });
     } catch {
       continue;
     }
   }
 
-  return [...all.values()]
+  return all
     .filter((d) => d.names.some((n) => n.trim() === target))
     .sort((a, b) => cmp(a.date, b.date) || cmp(a.role, b.role))
     .slice(0, limit)

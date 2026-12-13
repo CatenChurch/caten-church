@@ -574,10 +574,18 @@ rules: []
       ]),
     );
     await expectDup(
-      await put('fixed', [
-        { date: '1/3', role: '司會', names: ['王小明'] },
-        { date: '1/3', role: '司會', names: ['李小華'] },
-      ]),
+      await apiReq(
+        'PUT',
+        '/api/schedules/years/2027/fixed',
+        {
+          items: [
+            { date: '1/3', role: '司會', names: ['王小明'] },
+            { date: '1/3', role: '司會', names: ['李小華'] },
+          ],
+          expect: [],
+        },
+        adminCookie,
+      ),
     );
 
     // Nothing was written
@@ -585,5 +593,83 @@ rules: []
       await apiReq('GET', '/api/schedules/years/2027', undefined, adminCookie)
     ).json()) as { version: number };
     expect(y.version).toBe(1);
+  });
+
+  it('keeps one copy of each cell: 指定格子 are locked cells that win over an earlier solve', async () => {
+    const admin = await createAdmin('pastor');
+    const cookie = await signInAs(admin.id);
+    await apiReq('POST', '/api/schedules/years', { year: 2027, yaml: SAMPLE_YAML }, cookie);
+    const patch = (names: string[], expect: string[]) =>
+      apiReq(
+        'PATCH',
+        '/api/schedules/years/2027/cells',
+        { changes: [{ date: '2027-01-03', role: '司會', names, expect }], summary: 'test' },
+        cookie,
+      );
+    const putFixed = (items: unknown[], expect: unknown[]) =>
+      apiReq('PUT', '/api/schedules/years/2027/fixed', { items, expect }, cookie);
+    const year = async () =>
+      (await (await apiReq('GET', '/api/schedules/years/2027', undefined, cookie)).json()) as {
+        yaml: string;
+        cells: Array<{ date: string; role: string; names: string[]; locked: boolean }>;
+      };
+
+    // 先排了王小明，後來指定李小華：同一格只剩一份，是李小華
+    expect((await patch(['王小明'], [])).status).toBe(200);
+    const fixed = [{ date: '2027-01-03', role: '司會', names: ['李小華'] }];
+    expect((await putFixed(fixed, [])).status).toBe(200);
+    let y = await year();
+    expect(y.cells).toEqual([
+      expect.objectContaining({
+        date: '2027-01-03',
+        role: '司會',
+        names: ['李小華'],
+        locked: true,
+      }),
+    ]);
+    expect(y.yaml).toContain('fixed:');
+    const pub = await loadPublicSchedule(env.DB, 2027);
+    expect(pub?.services.find((s) => s.date === '2027-01-03')?.cells).toEqual({ 司會: ['李小華'] });
+
+    // 指定格子不能從服事表直接改
+    const blocked = await patch(['王小明'], ['李小華']);
+    expect(blocked.status).toBe(400);
+    expect(((await blocked.json()) as { error: string }).error).toContain('指定格子');
+
+    // 別人同時改過指定格子：409
+    expect((await putFixed([], [])).status).toBe(409);
+
+    // 刪掉指定：那一格清空
+    expect((await putFixed([], fixed)).status).toBe(200);
+    y = await year();
+    expect(y.cells).toEqual([]);
+    expect(y.yaml).not.toContain('fixed:');
+  });
+
+  it('imports fixed: from a YAML as locked cells and replaces the old ones', async () => {
+    const admin = await createAdmin('pastor');
+    const cookie = await signInAs(admin.id);
+    const yaml = `${SAMPLE_YAML}fixed:\n  1/3: {司琴: 陳大文}\n`;
+    await apiReq('POST', '/api/schedules/years', { year: 2027, yaml }, cookie);
+    const imported = await apiReq(
+      'PUT',
+      '/api/schedules/years/2027/config',
+      { yaml: `${SAMPLE_YAML}fixed:\n  1/10: {司會: 王小明}\n`, version: 1 },
+      cookie,
+    );
+    expect(imported.status).toBe(200);
+    const y = (await (
+      await apiReq('GET', '/api/schedules/years/2027', undefined, cookie)
+    ).json()) as {
+      cells: Array<{ date: string; role: string; names: string[]; locked: boolean }>;
+    };
+    expect(y.cells).toEqual([
+      expect.objectContaining({
+        date: '2027-01-10',
+        role: '司會',
+        names: ['王小明'],
+        locked: true,
+      }),
+    ]);
   });
 });

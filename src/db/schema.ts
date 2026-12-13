@@ -226,18 +226,6 @@ export const scheduleEvents = sqliteTable(
   (t) => [primaryKey({ columns: [t.year, t.date] })],
 );
 
-/** 指定格子 (hand-assigned, locked cells); `names` is a JSON string array like `schedule_cells`. */
-export const scheduleFixed = sqliteTable(
-  'schedule_fixed',
-  {
-    year: yearRef(),
-    date: text('date').notNull(),
-    role: text('role').notNull(),
-    names: text('names').notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.year, t.date, t.role] })],
-);
-
 /** 不能服事：`when` is `Q2`, `3/7` or `2027-07-01~2027-08-15`. */
 export const scheduleUnavailable = sqliteTable(
   'schedule_unavailable',
@@ -289,7 +277,11 @@ export const scheduleRules = sqliteTable(
   (t) => [primaryKey({ columns: [t.year, t.id] })],
 );
 
-/** One row per filled (year, date, role) cell; `names` is a JSON string array. */
+/**
+ * One row per filled (year, date, role) cell; `names` is a JSON string array.
+ * The only place a cell's people are stored. `locked` cells are 指定格子 (hand-assigned):
+ * the solver keeps them and they change only through the 指定格子 form (`PUT /fixed`).
+ */
 export const scheduleCells = sqliteTable(
   'schedule_cells',
   {
@@ -300,6 +292,7 @@ export const scheduleCells = sqliteTable(
     date: text('date').notNull(),
     role: text('role').notNull(),
     names: text('names').notNull(),
+    locked: integer('locked', { mode: 'boolean' }).notNull().default(false),
     updatedAt: text('updated_at').notNull().default(now),
     updatedBy: text('updated_by'),
   },
