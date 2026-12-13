@@ -6,6 +6,8 @@ import { type Service, cellKey, label, serviceQuarter, splitNames } from '../../
 import { type Grid, type ImportDiff, diffImport, parseCsv } from './importer';
 import { fmtTime } from './time';
 import { yamlForYear } from './year';
+import { ApiError, api } from './api';
+import { mountMembers } from './views/members';
 import { ask, tell } from './dialog';
 import {
   type EventRow,
@@ -65,32 +67,6 @@ function h<K extends keyof HTMLElementTagNameMap>(
   };
   kids.forEach(add);
   return el;
-}
-
-class ApiError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-    public data: Record<string, unknown>,
-  ) {
-    super(message);
-  }
-}
-
-async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/api/schedules${path}`, {
-    method,
-    headers: body ? { 'content-type': 'application/json' } : {},
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok)
-    throw new ApiError(
-      res.status,
-      (data as { error?: string }).error ?? `出錯了（${res.status}）`,
-      data as Record<string, unknown>,
-    );
-  return data as T;
 }
 
 const sameNames = (a: string[] = [], b: string[] = []) =>
@@ -1868,93 +1844,10 @@ function viewConfig() {
 }
 
 function viewMembers() {
-  const email = h('input', {
-    type: 'email',
-    placeholder: 'Google 帳號的 email',
-    required: true,
-  }) as HTMLInputElement;
-  const name = h('input', { placeholder: '名字（可不填）' }) as HTMLInputElement;
-  const role = h(
-    'select',
-    {},
-    h('option', { value: 'scheduler' }, '排班者'),
-    h('option', { value: 'admin' }, '管理員'),
-  ) as HTMLSelectElement;
-  const invite = async (e: Event) => {
-    e.preventDefault();
-    try {
-      await api('POST', '/members', { email: email.value, name: name.value, role: role.value });
-      state.members = await api('GET', '/members');
-      setFlash(`已邀請 ${email.value}`);
-    } catch (err) {
-      tell((err as Error).message);
-    }
-  };
-  return [
-    h(
-      'p',
-      { class: 'muted' },
-      '這裡管理排服事表的權限（網站最高管理員自動具備管理員權限）。排班者可以改服事表、寫回排班結果；管理員另外可以改設定和管理成員。被邀請的人用教會官網的 Google 或 LINE 帳號登入就能使用。',
-    ),
-    h(
-      'form',
-      { class: 'toolbar', onsubmit: invite },
-      email,
-      name,
-      role,
-      h('button', { class: 'primary', type: 'submit' }, '邀請'),
-    ),
-    h(
-      'div',
-      { class: 'table-wrap' },
-      h(
-        'table',
-        { class: 'list' },
-        h(
-          'tr',
-          {},
-          h('th', {}, 'email'),
-          h('th', {}, '名字'),
-          h('th', {}, '角色'),
-          h('th', {}, '邀請人'),
-          h('th', {}, ''),
-        ),
-        state.members.map((m) =>
-          h(
-            'tr',
-            {},
-            h('td', {}, m.email),
-            h('td', {}, m.name),
-            h('td', {}, ROLE_NAME[m.role as 'admin'] ?? m.role),
-            h('td', {}, m.invited_by ?? ''),
-            h(
-              'td',
-              {},
-              m.email === state.me!.email
-                ? h('span', { class: 'muted' }, '你')
-                : h(
-                    'button',
-                    {
-                      class: 'ghost',
-                      onclick: async () => {
-                        if (!(await ask(`要移除 ${m.email} 嗎？`, { ok: '移除' }))) return;
-                        try {
-                          await api('DELETE', `/members/${encodeURIComponent(m.email)}`);
-                          state.members = await api('GET', '/members');
-                          render();
-                        } catch (err) {
-                          tell((err as Error).message);
-                        }
-                      },
-                    },
-                    '移除',
-                  ),
-            ),
-          ),
-        ),
-      ),
-    ),
-  ];
+  // 成員頁已經是元件（views/members.tsx）：掛在這個節點上，自己管資料和重畫
+  const el = h('div');
+  mountMembers(el, { me: state.me!.email, initial: state.members, onFlash: setFlash });
+  return el;
 }
 
 function viewChanges() {

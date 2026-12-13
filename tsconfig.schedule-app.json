@@ -8,7 +8,9 @@
     "skipLibCheck": true,
     "isolatedModules": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "types": []
+    "types": [],
+    "jsx": "react-jsx",
+    "jsxImportSource": "hono/jsx/dom"
   },
   "include": ["src/app/schedule", "src/schedule", "src/solver/highs.ts"]
 }

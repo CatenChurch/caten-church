@@ -5,8 +5,10 @@ import { copyFileSync, mkdirSync } from 'node:fs';
 mkdirSync('public/schedules/assets', { recursive: true });
 copyFileSync('node_modules/highs/build/highs.wasm', 'public/schedules/assets/highs.wasm');
 const common = { bundle: true, sourcemap: true, target: 'es2022', logLevel: 'warning' };
+// 工作台的前端壓縮（約 545 KB → 280 KB）。求解器裡有 Emscripten 產生的程式，先不動
+const browser = { ...common, minify: true };
 await build({
-  ...common,
+  ...browser,
   entryPoints: ['src/app/schedule/main.ts'],
   outfile: 'public/schedules/assets/app.js',
   format: 'esm',
