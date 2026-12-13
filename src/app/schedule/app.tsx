@@ -5,6 +5,12 @@ import type { CalendarStatus, Me, YearData, YearSummary } from '../../schedule/a
 import type { Table } from '../../schedule/cells';
 import { cellKey } from '../../schedule/config';
 import { type Prepared, check } from '../../schedule/pipeline';
+import {
+  type ScopeSelection,
+  defaultCheckScope,
+  rangeText,
+  scopeRange,
+} from '../../schedule/range';
 import { prepareForm } from '../../schedule/sheet';
 import {
   ApiContext,
@@ -223,14 +229,25 @@ function Workbench({ api, runSolve }: { api: ScheduleApi; runSolve?: SolveRunner
   const [flash, setFlash] = useState('');
   const [solveForm, setSolveForm] = useState<SolveForm | null>(null);
   const [solve, setSolve] = useState<SolveState>({ status: 'idle' });
+  const [checkScope, setCheckScope] = useState<ScopeSelection | null>(null);
 
-  const checkReport = useMemo(
-    () =>
-      view === 'check' && loaded?.prep
-        ? check(loaded.prep, loaded.table, `# ${year} 服事表檢查（表上現在的內容）\n`)
-        : null,
-    [view, loaded, year],
-  );
+  const activeCheckScope = checkScope ?? defaultCheckScope(year || new Date().getFullYear());
+  const checkState = useMemo(() => {
+    if (view !== 'check' || !loaded?.prep) return { report: null, error: '' };
+    const range = scopeRange(year, activeCheckScope);
+    if (range.from && range.to && range.from > range.to) {
+      return { report: null, error: '開始日期要在結束日期之前' };
+    }
+    return {
+      report: check(
+        loaded.prep,
+        loaded.table,
+        `# ${year} 服事表檢查（${rangeText(range)}）\n`,
+        range,
+      ),
+      error: '',
+    };
+  }, [view, loaded, year, activeCheckScope]);
 
   const loadYearData = async (targetYear: number): Promise<Table> => {
     const data = await api.getYear(targetYear);
@@ -241,6 +258,7 @@ function Workbench({ api, runSolve }: { api: ScheduleApi; runSolve?: SolveRunner
       const nextPrep = prepareForm(data.config, data.cells);
       prep = nextPrep;
       setSolveForm((cur) => cur ?? defaultSolveForm(nextPrep));
+      setCheckScope((cur) => cur ?? defaultCheckScope(targetYear));
     } catch (e) {
       prepError = errorMessage(e);
     }
@@ -382,10 +400,12 @@ function Workbench({ api, runSolve }: { api: ScheduleApi; runSolve?: SolveRunner
           onDownload={downloadFile}
           onFlash={setFlash}
           onCalendarChange={setCalendar}
-          onCellSaved={(date, role, next, msg) => {
+          onCellsSaved={(updates, msg) => {
             const updated: Table = new Map(loaded.table);
-            if (next.length) updated.set(cellKey(date, role), next);
-            else updated.delete(cellKey(date, role));
+            for (const u of updates) {
+              if (u.next.length) updated.set(cellKey(u.date, u.role), u.next);
+              else updated.delete(cellKey(u.date, u.role));
+            }
             setLoaded({ ...loaded, table: updated });
             setFlash(msg);
           }}
@@ -416,9 +436,16 @@ function Workbench({ api, runSolve }: { api: ScheduleApi; runSolve?: SolveRunner
         />
       );
     }
-    return checkReport ? (
-      <CheckView year={year} report={checkReport} onDownload={downloadFile} />
-    ) : null;
+    return (
+      <CheckView
+        year={year}
+        scope={activeCheckScope}
+        report={checkState.report}
+        rangeError={checkState.error}
+        onScopeChange={setCheckScope}
+        onDownload={downloadFile}
+      />
+    );
   };
 
   return (

@@ -9,6 +9,7 @@ import {
   staticMatch,
   truthy,
 } from './config';
+import { type DateRange, inRange } from './range';
 
 export interface Cell {
   service: Service;
@@ -38,6 +39,7 @@ export function buildCells(
   cfg: Config,
   services: Service[],
   locked: Table,
+  warnRange?: DateRange,
 ): { cells: Cells; warnings: string[] } {
   const lastQ = lastSundayOfQuarter(services);
   const cells: Cells = new Map();
@@ -82,7 +84,7 @@ export function buildCells(
         locked: null,
         blank,
       });
-      if (!blank && cand.length < role.count) {
+      if (!blank && cand.length < role.count && (!warnRange || inRange(s.date, warnRange))) {
         warnings.push(
           `${serviceLabel(s)} ${rname}：可排的人只有 ${cand.length} 位，不夠 ${role.count} 位`,
         );
@@ -97,6 +99,7 @@ export function buildCells(
   }
   for (const g of Object.keys(cfg.groups)) expand(cfg, `group:${g}`).forEach((p) => known.add(p));
   for (const c of cells.values()) {
+    if (warnRange && !inRange(c.service.date, warnRange)) continue;
     if (c.locked && c.locked.length && !cfg.roles.get(c.role)!.input) {
       for (const p of c.locked) {
         if (!cfg.roles.get(c.role)!.pool.includes(p) && !known.has(p)) {
@@ -111,13 +114,13 @@ export function buildCells(
 }
 
 /** 檢查一張現成的表：只鎖設定檔的 fixed 和 input 崗位；表上的內容放在 assignment 裡讓 Checker 逐條檢查。 */
-export function cellsForCheck(cfg: Config, services: Service[], table: Table) {
+export function cellsForCheck(cfg: Config, services: Service[], table: Table, range?: DateRange) {
   const locked: Table = new Map(cfg.fixed);
   for (const [k, names] of table) {
     const role = k.slice(k.indexOf('|') + 1);
     if (cfg.roles.get(role)?.input && !locked.has(k)) locked.set(k, names);
   }
-  const { cells, warnings } = buildCells(cfg, services, locked);
+  const { cells, warnings } = buildCells(cfg, services, locked, range);
   const assignment: Assignment = new Map();
   for (const s of services) {
     for (const r of s.roles) {

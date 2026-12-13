@@ -10,6 +10,7 @@ import { ask, tell } from '../dialog';
 import { type Grid, type ImportDiff, diffImport, parseCsv } from '../importer';
 import { fmtTime } from '../time';
 import { QuarterTabs, ScheduleGrid, namesAt, servicesIn } from './grid';
+import { type SwapTarget, buildSwapPatch } from './swap';
 
 interface ImportState {
   name: string;
@@ -28,7 +29,10 @@ export interface TableViewProps {
   onDownload: (name: string, content: BlobPart, type: string) => void;
   onFlash: (msg: string) => void;
   onCalendarChange: (cal: CalendarStatus | null) => void;
-  onCellSaved: (date: string, role: string, next: string[], flash: string) => void;
+  onCellsSaved: (
+    updates: Array<{ date: string; role: string; next: string[] }>,
+    flash: string,
+  ) => void;
   onReloadYear: () => Promise<Table>;
 }
 
@@ -194,7 +198,21 @@ export function TableView(props: TableViewProps) {
   const [quarter, setQuarter] = useState(props.quarter);
   const [calendar, setCalendar] = useState(props.calendar);
   const [imp, setImp] = useState<ImportState | null>(null);
+  const [swapMode, setSwapMode] = useState(false);
+  const [swapFirst, setSwapFirst] = useState<SwapTarget | null>(null);
   const [, setVersion] = useState(0);
+
+  const toggleSwapMode = () => {
+    setSwapMode((on) => {
+      if (on) setSwapFirst(null);
+      return !on;
+    });
+  };
+
+  const exitSwapMode = () => {
+    setSwapMode(false);
+    setSwapFirst(null);
+  };
 
   const changeQuarter = (q: number) => {
     setQuarter(q);
@@ -303,7 +321,39 @@ export function TableView(props: TableViewProps) {
       return true;
     });
     if (!ok) return;
-    props.onCellSaved(s.date, role, next, `已存：${label(s.date)} ${role}`);
+    props.onCellsSaved([{ date: s.date, role, next }], `已存：${label(s.date)} ${role}`);
+    setVersion((v) => v + 1);
+  };
+
+  const pickSwap = async (s: Service, role: string, names: string[]) => {
+    if (!swapFirst) {
+      setSwapFirst({ date: s.date, role, names });
+      return;
+    }
+    if (swapFirst.date === s.date && swapFirst.role === role) {
+      setSwapFirst(null);
+      return;
+    }
+    const plan = buildSwapPatch(swapFirst, { date: s.date, role, names });
+    if (!plan) {
+      await tell('這兩格目前的人一樣，不用對調');
+      setSwapFirst(null);
+      return;
+    }
+    if (!(await ask(plan.confirmMessage, { ok: '對調' }))) return;
+    const ok = await run(async () => {
+      await api.patchCells(year, {
+        changes: plan.changes,
+        summary: plan.summary,
+      });
+      return true;
+    });
+    if (!ok) return;
+    props.onCellsSaved(
+      plan.changes.map((c) => ({ date: c.date, role: c.role, next: c.names })),
+      plan.flash,
+    );
+    exitSwapMode();
     setVersion((v) => v + 1);
   };
 
@@ -314,6 +364,9 @@ export function TableView(props: TableViewProps) {
       <div class="toolbar">
         <QuarterTabs quarter={quarter} onChange={changeQuarter} />
         <span class="spacer" />
+        <button class={swapMode ? 'primary' : 'ghost'} type="button" onClick={toggleSwapMode}>
+          {swapMode ? '取消對調' : '對調兩格'}
+        </button>
         <button class="ghost" type="button" onClick={exportCsv}>
           匯出 CSV（Q{quarter}）
         </button>
@@ -347,11 +400,33 @@ export function TableView(props: TableViewProps) {
           onCancel={() => setImp(null)}
         />
       ) : null}
-      <p class="muted">
-        點格子可以直接改，存檔後記在變更紀錄。灰色是指定格子（例如領唱），要改請到「設定 →
-        指定格子」。要整批改，可以先匯出 Excel，改好再匯入。
-      </p>
-      <ScheduleGrid prep={prep} q={quarter} table={table} editable onSaveCell={saveCell} />
+      {swapMode ? (
+        <div class="swap-bar">
+          <span>
+            {swapFirst
+              ? `已選第一格：${label(swapFirst.date)} ${swapFirst.role}（${swapFirst.names.join('、') || '空白'}）— 請點選同崗位的第二格（可切換季度）`
+              : '對調模式：請點選第一個要對調的格子（灰色指定格子不能對調）。'}
+          </span>
+          <button class="ghost" type="button" onClick={exitSwapMode}>
+            取消
+          </button>
+        </div>
+      ) : (
+        <p class="muted">
+          點格子可以直接改，存檔後記在變更紀錄；要跟別人換班可以按右上角「對調兩格」。灰色是指定格子（例如領唱），要改請到「設定
+          → 指定格子」。要整批改，可以先匯出 Excel，改好再匯入。
+        </p>
+      )}
+      <ScheduleGrid
+        prep={prep}
+        q={quarter}
+        table={table}
+        editable
+        swapMode={swapMode}
+        swapFirst={swapFirst}
+        onSaveCell={saveCell}
+        onPickSwap={(s, role, names) => void pickSwap(s, role, names)}
+      />
       {orphan.length ? (
         <p class="warn">
           表上有 {orphan.length} 格的日期或崗位已經不在設定裡：{orphan.slice(0, 5).join('、')}…
