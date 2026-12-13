@@ -1,7 +1,7 @@
 // 讀寫一年的排班設定（表單格式 ↔ schedule_* 資料表）。
 // 規則：資料表是設定的正本；每次存檔同時重新產生 schedule_years.config_yaml，給排班、檢查和公開頁讀。
 // 指定格子不在這裡，在服事表的格子裡（見 schedule-sheet.ts）。
-import { asc, eq } from 'drizzle-orm';
+import { asc, desc, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import {
   scheduleEvents,
@@ -23,9 +23,8 @@ import {
   fromYaml,
   sortForm,
 } from '../schedule/normalize';
+import { type Guard, logChange } from './schedule-changes';
 import { replaceFixed } from './schedule-sheet';
-
-type Guard = { sql: string; args: unknown[] };
 
 const TABLES = [
   'schedule_groups',
@@ -241,11 +240,7 @@ export async function saveForm(
       .bind(yaml, nowIso, who, nowIso, f.year, expectVersion),
     ...replaceRows(d1, f, guard),
     ...also(guard),
-    d1
-      .prepare(
-        `INSERT INTO schedule_changes (year, who, action, summary) SELECT ?, ?, 'config', ? WHERE ${guard.sql}`,
-      )
-      .bind(f.year, who, summary.slice(0, 200), ...guard.args),
+    logChange(d1, { year: f.year, who, action: 'config', summary }, guard),
   ]);
   return Boolean(results[0]?.meta.changes);
 }
@@ -294,6 +289,22 @@ export async function ensureNormalized(
   }
 }
 
+/**
+ * 建立新的一年：存 YAML、記修改紀錄，再把 YAML 拆進資料表（含指定格子）。
+ * 這一年已經有了就回傳 false，什麼都不寫。
+ */
+export async function createYear(d1: D1Database, year: number, yaml: string, who: string) {
+  if (await getYearRow(d1, year)) return false;
+  await d1.batch([
+    d1
+      .prepare('INSERT INTO schedule_years (year, config_yaml, updated_by) VALUES (?, ?, ?)')
+      .bind(year, yaml, who),
+    logChange(d1, { year, who, action: 'config', summary: `建立 ${year} 年` }),
+  ]);
+  await ensureNormalized(d1, { year, configYaml: yaml, version: 1, normalizedAt: null });
+  return true;
+}
+
 export async function getYearRow(d1: D1Database, year: number) {
   const [y] = await drizzle(d1)
     .select({
@@ -308,4 +319,16 @@ export async function getYearRow(d1: D1Database, year: number) {
     .where(eq(scheduleYears.year, year))
     .limit(1);
   return y ?? null;
+}
+
+export async function listYears(d1: D1Database) {
+  return drizzle(d1)
+    .select({
+      year: scheduleYears.year,
+      version: scheduleYears.version,
+      updated_at: scheduleYears.updatedAt,
+      updated_by: scheduleYears.updatedBy,
+    })
+    .from(scheduleYears)
+    .orderBy(desc(scheduleYears.year));
 }
