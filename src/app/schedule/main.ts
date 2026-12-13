@@ -6,6 +6,7 @@ import { type Service, cellKey, label, serviceQuarter, splitNames } from '../../
 import { type Grid, type ImportDiff, diffImport, parseCsv } from './importer';
 import { fmtTime } from './time';
 import { yamlForYear } from './year';
+import { ask, tell } from './dialog';
 import {
   type EventRow,
   type ExtraServiceRow,
@@ -400,9 +401,9 @@ function editor(s: Service, role: string, names: string[]) {
 
 async function failWrite(e: unknown) {
   if (e instanceof ApiError && e.status === 409) {
-    alert(e.message);
+    await tell(e.message);
     await loadYear();
-  } else alert((e as Error).message);
+  } else await tell((e as Error).message);
   render();
 }
 
@@ -557,7 +558,7 @@ async function syncCalendarNow() {
   const msg =
     '要用教會帳號把今天以後的服事送到 Google 行事曆嗎？\n' +
     '新排到的同工會收到邀請，有改動的會收到更新通知，被拿掉的會收到取消通知；沒改的不會再寄。';
-  if (!confirm(msg)) return;
+  if (!(await ask(msg))) return;
   state.calendarBusy = true;
   render();
   try {
@@ -568,7 +569,7 @@ async function syncCalendarNow() {
         : `已發送到 Google 行事曆：${state.calendar?.summary ?? ''}`,
     );
   } catch (e) {
-    alert((e as Error).message);
+    tell((e as Error).message);
   }
   state.calendarBusy = false;
   render();
@@ -629,7 +630,7 @@ function pickImportFile() {
         diff: diffImport(grids, state.prep!, state.table),
       };
     } catch (e) {
-      alert(`讀不懂這個檔案：${(e as Error).message}`);
+      tell(`讀不懂這個檔案：${(e as Error).message}`);
       state.importing = null;
     }
     render();
@@ -646,7 +647,7 @@ async function submitImport() {
   const imp = state.importing!;
   const { changes } = imp.diff;
   if (!changes.length) return;
-  if (changes.length > 2000) return alert('一次最多匯入 2000 格，請分季匯入。');
+  if (changes.length > 2000) return tell('一次最多匯入 2000 格，請分季匯入。');
   try {
     await api('PATCH', `/years/${state.year}/cells`, {
       changes: changes.map((c) => ({ date: c.date, role: c.role, names: c.to, expect: c.from })),
@@ -658,7 +659,7 @@ async function submitImport() {
     setFlash(`已匯入 ${changes.length} 格`);
   } catch (e) {
     if (e instanceof ApiError && e.status === 409) {
-      alert(`${e.message}\n\n已經重新載入，請再確認一次預覽。`);
+      tell(`${e.message}\n\n已經重新載入，請再確認一次預覽。`);
       await loadYear();
       rediffImport();
       render();
@@ -835,7 +836,7 @@ async function startSolve() {
       throw new Error('開始日期要在結束日期之前');
     job = prepareSolve(prep, state.table, { roles: f.roles, keep: f.keep, range });
   } catch (e) {
-    return alert((e as Error).message);
+    return tell((e as Error).message);
   }
   const snapshot: Table = new Map(state.table);
   state.solve = { running: true, phase: '排班中', seconds: 0, best: null, bound: null, found: 0 };
@@ -901,12 +902,13 @@ async function startSolve() {
 
 async function writeBack() {
   const r = state.solve.result!;
-  if (!r.changes.length) return alert('跟表上一樣，沒有要寫的');
+  if (!r.changes.length) return tell('跟表上一樣，沒有要寫的');
   const hard = r.report.hardFails;
   if (
-    !confirm(
+    !(await ask(
       `要把 ${r.changes.length} 格寫進 ${state.year} 年的服事表嗎？${hard ? `\n\n注意：還有 ${hard} 條「一定要」的規則沒做到。` : ''}`,
-    )
+      { ok: '寫進服事表' },
+    ))
   )
     return;
   try {
@@ -1621,7 +1623,7 @@ function advancedYaml() {
   };
   const save = async () => {
     if (!validate()) return;
-    if (!confirm('整份匯入會換掉上面各區的全部設定和指定格子，確定嗎？')) return;
+    if (!(await ask('整份匯入會換掉上面各區的全部設定和指定格子，確定嗎？'))) return;
     try {
       await api('PUT', `/years/${state.year}/config`, {
         yaml: ta.value,
@@ -1882,7 +1884,7 @@ function viewMembers() {
       state.members = await api('GET', '/members');
       setFlash(`已邀請 ${email.value}`);
     } catch (err) {
-      alert((err as Error).message);
+      tell((err as Error).message);
     }
   };
   return [
@@ -1932,13 +1934,13 @@ function viewMembers() {
                     {
                       class: 'ghost',
                       onclick: async () => {
-                        if (!confirm(`要移除 ${m.email} 嗎？`)) return;
+                        if (!(await ask(`要移除 ${m.email} 嗎？`, { ok: '移除' }))) return;
                         try {
                           await api('DELETE', `/members/${encodeURIComponent(m.email)}`);
                           state.members = await api('GET', '/members');
                           render();
                         } catch (err) {
-                          alert((err as Error).message);
+                          tell((err as Error).message);
                         }
                       },
                     },
@@ -2069,7 +2071,7 @@ function viewNewYear() {
                     await api('POST', '/years', { year: Number(year.value), yaml: ta.value });
                     location.search = `?year=${year.value}`;
                   } catch (e) {
-                    alert((e as Error).message);
+                    tell((e as Error).message);
                   }
                 },
               },
