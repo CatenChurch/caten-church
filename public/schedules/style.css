@@ -682,6 +682,55 @@ progress {
   }
 }
 
+/* 規則的種類＋欄位（src/app/schedule/views/rule-params.tsx） */
+.cfg-field.cfg-rule,
+.rule-host {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.rule-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 12px;
+}
+.rule-form > .cfg-field:first-child {
+  flex: 1 1 100%;
+}
+.rule-sub {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--line);
+}
+.rule-sub > .rule-param {
+  flex: none;
+}
+.rule-param {
+  align-content: start;
+}
+.rule-sub.rule-cond {
+  align-items: start;
+}
+.rule-param.rule-cond {
+  flex: 1 1 100%;
+}
+.rule-sub.rule-cond {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+.rule-line {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.rule-line > input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.rule-sub > button:not(.cfg-del) {
+  justify-self: start;
+}
+
 /* 頁內確認框、提示框（src/app/schedule/dialog.ts），取代瀏覽器的 confirm()／alert() */
 .app-dialog {
   background: var(--panel);

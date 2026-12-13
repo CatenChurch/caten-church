@@ -221,7 +221,7 @@ schedulesApi.put('/years/:year/config', async (c) => {
 
 /**
  * 表單：換掉設定的某一區（群組、崗位、行事曆、不能服事、特別聚會、規則）。
- * 排班者可以改行事曆、不能服事；其他區只有管理員可以改。指定格子見 `PUT /years/:year/fixed`。
+ * 排班者可以改行事曆、不能服事、規則；其他區只有管理員可以改。指定格子見 `PUT /years/:year/fixed`。
  */
 schedulesApi.put('/years/:year/config/:section', async (c) => {
   const actor = await requireActor(c);
