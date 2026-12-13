@@ -238,11 +238,9 @@ function Workbench({ api, runSolve }: { api: ScheduleApi; runSolve?: SolveRunner
     let prep: Prepared | null = null;
     let prepError = '';
     try {
-      // 設定讀得懂就從表單格式（JSON）組；讀不懂的舊資料才按需載入 YAML 解析器，讓錯誤訊息顯示出來
-      prep = data.config
-        ? prepareForm(data.config, data.cells)
-        : (await import('../../schedule/yaml')).prepare(data.yaml);
-      setSolveForm((cur) => cur ?? (prep ? defaultSolveForm(prep) : null));
+      const nextPrep = prepareForm(data.config, data.cells);
+      prep = nextPrep;
+      setSolveForm((cur) => cur ?? defaultSolveForm(nextPrep));
     } catch (e) {
       prepError = errorMessage(e);
     }
@@ -313,11 +311,10 @@ function Workbench({ api, runSolve }: { api: ScheduleApi; runSolve?: SolveRunner
   const isAdmin = me.role === 'admin';
   const visibleViews = VIEWS.filter(([id]) => !ADMIN_VIEWS.has(id) || isAdmin);
   const copyFrom =
-    loaded?.data.yaml && year
+    loaded && year
       ? {
           year,
           config: loaded.data.config,
-          yaml: loaded.data.yaml,
         }
       : null;
 
@@ -355,7 +352,6 @@ function Workbench({ api, runSolve }: { api: ScheduleApi; runSolve?: SolveRunner
         <ConfigView
           year={year}
           version={loaded.data.version}
-          yaml={loaded.data.yaml}
           config={loaded.data.config}
           cells={loaded.data.cells}
           updatedAt={loaded.data.updatedAt}

@@ -4,16 +4,21 @@ import { describe, expect, it } from 'vitest';
 import * as schema from '../src/db/schema';
 import { env } from 'cloudflare:test';
 import { loadPublicSchedule, loadRecentSchedule } from '../src/data/schedules';
+import type { FormConfig } from '../src/schedule/normalize';
 import { BASE, createUser, db, get, signInAs } from './helpers';
 
-const SAMPLE_YAML = `year: 2027
-roles:
-  - name: 司會
-    pool: [王小明, 李小華]
-  - name: 司琴
-    pool: [陳大文, 林美玲]
-rules: []
-`;
+const SAMPLE_CONFIG: FormConfig = {
+  year: 2027,
+  groups: [],
+  roles: [
+    { name: '司會', count: 1, input: false, weekly: true, pool: ['王小明', '李小華'], manual: [] },
+    { name: '司琴', count: 1, input: false, weekly: true, pool: ['陳大文', '林美玲'], manual: [] },
+  ],
+  events: [],
+  unavailable: [],
+  extraServices: [],
+  rules: [],
+};
 
 function apiReq(method: string, path: string, body?: unknown, cookie?: string) {
   return exports.default.fetch(
@@ -82,7 +87,7 @@ describe('service schedules integration', () => {
     const createRes = await apiReq(
       'POST',
       '/api/schedules/years',
-      { year: 2027, yaml: SAMPLE_YAML },
+      { year: 2027, config: SAMPLE_CONFIG },
       adminCookie,
     );
     expect(createRes.status).toBe(201);
@@ -91,7 +96,7 @@ describe('service schedules integration', () => {
     const dupRes = await apiReq(
       'POST',
       '/api/schedules/years',
-      { year: 2027, yaml: SAMPLE_YAML },
+      { year: 2027, config: SAMPLE_CONFIG },
       adminCookie,
     );
     expect(dupRes.status).toBe(409);
@@ -118,7 +123,7 @@ describe('service schedules integration', () => {
         await apiReq(
           'PUT',
           '/api/schedules/years/2027/config',
-          { yaml: SAMPLE_YAML, version: 1, summary: 'try' },
+          { config: SAMPLE_CONFIG, version: 1, summary: 'try' },
           schedCookie,
         )
       ).status,
@@ -194,7 +199,7 @@ describe('service schedules integration', () => {
     const created = await apiReq(
       'POST',
       '/api/schedules/years',
-      { year: 2027, yaml: SAMPLE_YAML },
+      { year: 2027, config: SAMPLE_CONFIG },
       cookie,
     );
     expect(created.status).toBe(201);
@@ -214,14 +219,14 @@ describe('service schedules integration', () => {
     const y2027 = await apiReq(
       'POST',
       '/api/schedules/years',
-      { year: 2027, yaml: SAMPLE_YAML },
+      { year: 2027, config: SAMPLE_CONFIG },
       cookie,
     );
     expect(y2027.status).toBe(201);
     const y2026 = await apiReq(
       'POST',
       '/api/schedules/years',
-      { year: 2026, yaml: SAMPLE_YAML.replace('year: 2027', 'year: 2026') },
+      { year: 2026, config: { ...SAMPLE_CONFIG, year: 2026 } },
       cookie,
     );
     expect(y2026.status).toBe(201);
@@ -249,8 +254,16 @@ describe('service schedules integration', () => {
     const admin = await createAdmin('pastor');
     const cookie = await signInAs(admin.id);
     const leader = await createUser('領唱者');
-    const yaml = `${SAMPLE_YAML}fixed:\n  1/3: {司琴: 領唱者}\n`;
-    const created = await apiReq('POST', '/api/schedules/years', { year: 2027, yaml }, cookie);
+    const created = await apiReq(
+      'POST',
+      '/api/schedules/years',
+      {
+        year: 2027,
+        config: SAMPLE_CONFIG,
+        fixed: [{ date: '2027-01-03', role: '司琴', names: ['領唱者'] }],
+      },
+      cookie,
+    );
     expect(created.status).toBe(201);
 
     const pub = await (await get('/schedules?year=2027&q=1')).text();
@@ -264,14 +277,30 @@ describe('service schedules integration', () => {
   it('opens the year that still has Sundays to serve, and shows events and special services', async () => {
     const admin = await createAdmin('pastor');
     const cookie = await signInAs(admin.id);
-    const y2027 = `${SAMPLE_YAML}events:\n  1/3: 新年主日\n`;
+    const y2027: FormConfig = {
+      ...SAMPLE_CONFIG,
+      events: [{ date: '2027-01-03', name: '新年主日' }],
+    };
     expect(
-      (await apiReq('POST', '/api/schedules/years', { year: 2027, yaml: y2027 }, cookie)).status,
+      (await apiReq('POST', '/api/schedules/years', { year: 2027, config: y2027 }, cookie)).status,
     ).toBe(201);
     // 2026 只為了放年末禱告會
-    const y2026 = `${SAMPLE_YAML.replace('year: 2027', 'year: 2026')}extra_services:\n  - {date: 12/31, name: 年末禱告會, roles: [司琴]}\n`;
+    const y2026: FormConfig = {
+      ...SAMPLE_CONFIG,
+      year: 2026,
+      extraServices: [
+        {
+          date: '2026-12-31',
+          name: '年末禱告會',
+          tags: [],
+          roles: ['司琴'],
+          needInput: [],
+          time: '',
+        },
+      ],
+    };
     expect(
-      (await apiReq('POST', '/api/schedules/years', { year: 2026, yaml: y2026 }, cookie)).status,
+      (await apiReq('POST', '/api/schedules/years', { year: 2026, config: y2026 }, cookie)).status,
     ).toBe(201);
     for (const [year, date, role, name] of [
       [2027, '2027-01-03', '司會', '王小明'],
@@ -304,12 +333,17 @@ describe('service schedules integration', () => {
     expect(recent?.services.map((s) => s.year)).toEqual([2026, 2027]);
   });
 
-  it('edits settings section by section with forms, and keeps YAML in step', async () => {
+  it('edits settings section by section with forms, and supports full JSON import', async () => {
     const admin = await createAdmin('pastor');
     const adminCookie = await signInAs(admin.id);
     const schedUser = await createUser('得瑋');
     const schedCookie = await signInAs(schedUser.id);
-    await apiReq('POST', '/api/schedules/years', { year: 2027, yaml: SAMPLE_YAML }, adminCookie);
+    await apiReq(
+      'POST',
+      '/api/schedules/years',
+      { year: 2027, config: SAMPLE_CONFIG },
+      adminCookie,
+    );
     await apiReq(
       'POST',
       '/api/schedules/members',
@@ -318,7 +352,6 @@ describe('service schedules integration', () => {
     );
 
     type YearJson = {
-      yaml: string;
       version: number;
       config: {
         roles: Array<{ name: string; pool: string[] }>;
@@ -332,13 +365,13 @@ describe('service schedules integration', () => {
         await apiReq('GET', '/api/schedules/years/2027', undefined, cookie)
       ).json()) as YearJson;
 
-    // The YAML was split into tables when the year was created
+    // The config was stored in tables when the year was created
     let y = await load();
     expect(y.version).toBe(1);
     expect(y.config.roles.map((r) => r.name)).toEqual(['司會', '司琴']);
     expect(y.config.roles[0]!.pool).toEqual(['王小明', '李小華']);
 
-    // Scheduler may add 不能服事 and 行事曆; YAML is regenerated from the tables
+    // Scheduler may add 不能服事 and 行事曆
     const unav = await apiReq(
       'PUT',
       '/api/schedules/years/2027/config/unavailable',
@@ -358,8 +391,6 @@ describe('service schedules integration', () => {
       { person: '王小明', when: 'Q2', only: false, note: '出國' },
       { person: '李小華', when: 'Q3', only: true, note: '' },
     ]);
-    expect(y.yaml).toContain('王小明: [Q2]');
-    expect(y.yaml).toMatch(/available_only:\s*\n\s*李小華: \[Q3\]/);
 
     const events = await apiReq(
       'PUT',
@@ -414,7 +445,6 @@ describe('service schedules integration', () => {
     expect(rolesRes.status).toBe(200);
     y = await load();
     expect(y.config.roles[1]!.pool).toContain('張以琳');
-    expect(y.yaml).toContain('張以琳');
 
     // Anyone invited can propose a rule in plain Chinese; it stays pending and out of scheduling
     const propose = await apiReq(
@@ -433,7 +463,6 @@ describe('service schedules integration', () => {
         text: '王小明每月第一週不排司會',
       }),
     ]);
-    expect(y.yaml).toContain('status: pending');
 
     // A scheduler writes it as a rule and turns it on
     const rules = [
@@ -453,7 +482,6 @@ describe('service schedules integration', () => {
     expect(ruleRes.status).toBe(200);
     y = await load();
     expect(y.config.rules[0]).toMatchObject({ status: 'active', type: 'when' });
-    expect(y.yaml).not.toContain('status:');
 
     // A broken rule is refused with the solver's own message
     const broken = await apiReq(
@@ -464,11 +492,11 @@ describe('service schedules integration', () => {
     );
     expect(broken.status).toBe(400);
 
-    // Full YAML import (advanced) replaces the tables
+    // Full JSON import (advanced) replaces the tables
     const imported = await apiReq(
       'PUT',
       '/api/schedules/years/2027/config',
-      { yaml: SAMPLE_YAML, version: y.version },
+      { config: SAMPLE_CONFIG, version: y.version },
       adminCookie,
     );
     expect(imported.status).toBe(200);
@@ -488,27 +516,10 @@ describe('service schedules integration', () => {
     );
   });
 
-  it('splits a year saved before the tables existed on first read', async () => {
-    const admin = await createAdmin('pastor');
-    const adminCookie = await signInAs(admin.id);
-    await db().insert(schema.scheduleYears).values({ year: 2026, configYaml: SAMPLE_YAML });
-    const res = await apiReq('GET', '/api/schedules/years/2026', undefined, adminCookie);
-    const y = (await res.json()) as { version: number; config: { roles: unknown[] } };
-    expect(y.version).toBe(1);
-    expect(y.config.roles).toHaveLength(2);
-    // 拆進資料表後，舊的 YAML 就不再存著
-    const [row] = await db()
-      .select()
-      .from(schema.scheduleYears)
-      .where(eq(schema.scheduleYears.year, 2026));
-    expect(row?.configYaml).toBe('');
-    expect(row?.normalizedAt).not.toBeNull();
-  });
-
   it('keeps the settings only in the tables: no YAML is stored when creating or saving', async () => {
     const admin = await createAdmin('pastor');
     const cookie = await signInAs(admin.id);
-    await apiReq('POST', '/api/schedules/years', { year: 2027, yaml: SAMPLE_YAML }, cookie);
+    await apiReq('POST', '/api/schedules/years', { year: 2027, config: SAMPLE_CONFIG }, cookie);
     const stored = async () =>
       (await db().select().from(schema.scheduleYears).where(eq(schema.scheduleYears.year, 2027)))[0]
         ?.configYaml;
@@ -529,7 +540,12 @@ describe('service schedules integration', () => {
   it('writes no change log when a save is rejected as stale', async () => {
     const admin = await createAdmin('pastor');
     const adminCookie = await signInAs(admin.id);
-    await apiReq('POST', '/api/schedules/years', { year: 2027, yaml: SAMPLE_YAML }, adminCookie);
+    await apiReq(
+      'POST',
+      '/api/schedules/years',
+      { year: 2027, config: SAMPLE_CONFIG },
+      adminCookie,
+    );
     const changes = async () =>
       (
         (await (
@@ -556,31 +572,15 @@ describe('service schedules integration', () => {
     expect(await changes()).toBe(before);
   });
 
-  it('keeps the workbench open when an old year cannot be split into tables', async () => {
-    const admin = await createAdmin('pastor');
-    const adminCookie = await signInAs(admin.id);
-    const dupYaml = `year: 2026
-roles:
-  - name: 司會
-    pool: [王小明]
-  - name: 司會
-    pool: [李小華]
-rules: []
-`;
-    await db().insert(schema.scheduleYears).values({ year: 2026, configYaml: dupYaml });
-    for (let i = 0; i < 2; i++) {
-      const res = await apiReq('GET', '/api/schedules/years/2026', undefined, adminCookie);
-      expect(res.status).toBe(200);
-      const y = (await res.json()) as { yaml: string; config: unknown };
-      expect(y.config).toBeNull();
-      expect(y.yaml).toBe(dupYaml);
-    }
-  });
-
   it('explains duplicates in Chinese instead of failing in the database', async () => {
     const admin = await createAdmin('pastor');
     const adminCookie = await signInAs(admin.id);
-    await apiReq('POST', '/api/schedules/years', { year: 2027, yaml: SAMPLE_YAML }, adminCookie);
+    await apiReq(
+      'POST',
+      '/api/schedules/years',
+      { year: 2027, config: SAMPLE_CONFIG },
+      adminCookie,
+    );
     const put = (section: string, items: unknown[]) =>
       apiReq(
         'PUT',
@@ -636,7 +636,7 @@ rules: []
   it('keeps one copy of each cell: 指定格子 are locked cells that win over an earlier solve', async () => {
     const admin = await createAdmin('pastor');
     const cookie = await signInAs(admin.id);
-    await apiReq('POST', '/api/schedules/years', { year: 2027, yaml: SAMPLE_YAML }, cookie);
+    await apiReq('POST', '/api/schedules/years', { year: 2027, config: SAMPLE_CONFIG }, cookie);
     const patch = (names: string[], expect: string[]) =>
       apiReq(
         'PATCH',
@@ -648,7 +648,6 @@ rules: []
       apiReq('PUT', '/api/schedules/years/2027/fixed', { items, expect }, cookie);
     const year = async () =>
       (await (await apiReq('GET', '/api/schedules/years/2027', undefined, cookie)).json()) as {
-        yaml: string;
         cells: Array<{ date: string; role: string; names: string[]; locked: boolean }>;
       };
 
@@ -665,7 +664,6 @@ rules: []
         locked: true,
       }),
     ]);
-    expect(y.yaml).toContain('fixed:');
     const pub = await loadPublicSchedule(env.DB, 2027);
     expect(pub?.services.find((s) => s.date === '2027-01-03')?.cells).toEqual({ 司會: ['李小華'] });
 
@@ -681,18 +679,29 @@ rules: []
     expect((await putFixed([], fixed)).status).toBe(200);
     y = await year();
     expect(y.cells).toEqual([]);
-    expect(y.yaml).not.toContain('fixed:');
   });
 
-  it('imports fixed: from a YAML as locked cells and replaces the old ones', async () => {
+  it('imports fixed from a JSON config as locked cells and replaces the old ones', async () => {
     const admin = await createAdmin('pastor');
     const cookie = await signInAs(admin.id);
-    const yaml = `${SAMPLE_YAML}fixed:\n  1/3: {司琴: 陳大文}\n`;
-    await apiReq('POST', '/api/schedules/years', { year: 2027, yaml }, cookie);
+    await apiReq(
+      'POST',
+      '/api/schedules/years',
+      {
+        year: 2027,
+        config: SAMPLE_CONFIG,
+        fixed: [{ date: '2027-01-03', role: '司琴', names: ['陳大文'] }],
+      },
+      cookie,
+    );
     const imported = await apiReq(
       'PUT',
       '/api/schedules/years/2027/config',
-      { yaml: `${SAMPLE_YAML}fixed:\n  1/10: {司會: 王小明}\n`, version: 1 },
+      {
+        config: SAMPLE_CONFIG,
+        fixed: [{ date: '2027-01-10', role: '司會', names: ['王小明'] }],
+        version: 1,
+      },
       cookie,
     );
     expect(imported.status).toBe(200);

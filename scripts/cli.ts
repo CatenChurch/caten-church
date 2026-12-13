@@ -1,10 +1,11 @@
-// Node 版：拿來跟 Python 版比對。
-//   node dist/cli.mjs solve 設定.yaml --time 60 --out 結果/ [--relaxed]
-//   node dist/cli.mjs check 設定.yaml --assignment assignment.json
+// Node 版：拿來跟 Python 版比對或本機排班。
+//   node dist/cli.mjs solve 設定.json --time 60 --out 結果/ [--relaxed]
+//   node dist/cli.mjs check 設定.json --assignment assignment.json
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import loadHighs from 'highs';
 import { prepareSolve, modelFor, finishSolve, check } from '../src/schedule/pipeline';
-import { prepare } from '../src/schedule/yaml';
+import { parseConfigJson } from '../src/schedule/api-types';
+import { prepareForm } from '../src/schedule/sheet';
 import { cellKey } from '../src/schedule/config';
 import { sKey, type Table } from '../src/schedule/cells';
 import { solveModel } from '../src/solver/highs';
@@ -15,7 +16,11 @@ const arg = (k: string, d?: string) => {
   const i = rest.indexOf(k);
   return i >= 0 ? rest[i + 1] : d;
 };
-const p = prepare(readFileSync(cfgPath, 'utf8'));
+const { config, fixed } = parseConfigJson(readFileSync(cfgPath, 'utf8'));
+const p = prepareForm(
+  config,
+  fixed.map((f) => ({ ...f, locked: true })),
+);
 
 if (cmd === 'solve') {
   const highs = await loadHighs();

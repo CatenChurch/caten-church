@@ -15,15 +15,7 @@ import {
   scheduleUnavailable,
   scheduleYears,
 } from '../db/schema';
-import {
-  type FixedRow,
-  type FormConfig,
-  type RuleStatus,
-  checkDuplicates,
-  coerceFixed,
-  sortForm,
-} from '../schedule/normalize';
-import { fixedFromYaml, fromYaml } from '../schedule/yaml';
+import { type FixedRow, type FormConfig, type RuleStatus, sortForm } from '../schedule/normalize';
 import { type Guard, logChange } from './schedule-changes';
 import { replaceFixed } from './schedule-sheet';
 
@@ -259,52 +251,6 @@ export async function saveForm(
 }
 
 /**
- * 建立資料表之前就有的年度：第一次讀的時候把 YAML 拆進資料表（不改版本），
- * YAML 裡的 `fixed:` 寫成服事表上的指定格子，拆好就把 config_yaml 清成空字串。
- * YAML 讀不懂就先不拆，讓管理員在「進階」修好。
- */
-export async function ensureNormalized(
-  d1: D1Database,
-  year: { year: number; configYaml: string; version: number; normalizedAt: string | null },
-) {
-  if (year.normalizedAt) return;
-  let f: FormConfig;
-  try {
-    f = { ...fromYaml(year.configYaml), year: year.year };
-  } catch {
-    return;
-  }
-  const nowIso = new Date().toISOString();
-  const guard = {
-    sql: 'EXISTS (SELECT 1 FROM schedule_years WHERE year = ? AND version = ? AND normalized_at = ?)',
-    args: [year.year, year.version, nowIso],
-  };
-  try {
-    checkDuplicates(f);
-    const fixed = coerceFixed(
-      fixedFromYaml(year.configYaml),
-      year.year,
-      f.roles.map((r) => r.name),
-    );
-    await d1.batch([
-      d1
-        .prepare(
-          "UPDATE schedule_years SET normalized_at = ?, config_yaml = '' WHERE year = ? AND version = ? AND normalized_at IS NULL",
-        )
-        .bind(nowIso, year.year, year.version),
-      ...replaceRows(d1, f, guard),
-      ...replaceFixed(d1, year.year, fixed, 'migration', guard),
-    ]);
-  } catch (e) {
-    // 舊 YAML 裡有重複（撞到主鍵）等寫不進資料表的情況：batch 會整批取消，normalized_at 維持空的，
-    // 這一年就跟「YAML 讀不懂」一樣，由管理員到「進階」修好重新匯入，工作台本身不會因此打不開。
-    console.warn(
-      `schedule ${year.year}: 無法把 YAML 拆進資料表：${e instanceof Error ? e.message : String(e)}`,
-    );
-  }
-}
-
-/**
  * 建立新的一年：設定直接寫進資料表，指定格子寫成服事表上鎖住的格子，並記修改紀錄。
  * 這一年已經有了就回傳 false，什麼都不寫。
  */
@@ -333,18 +279,11 @@ export async function createYear(
   return Boolean(res[0]?.meta.changes);
 }
 
-/**
- * 讀一年的設定（表單格式）；舊年度第一次讀時先把 YAML 拆進資料表。
- * 沒有這一年回傳 null；YAML 讀不懂（還沒拆）時 form 是 null。
- */
+/** 讀一年的設定（表單格式）；沒有這一年回傳 null。 */
 export async function loadYear(d1: D1Database, year: number) {
-  let row = await getYearRow(d1, year);
+  const row = await getYearRow(d1, year);
   if (!row) return null;
-  if (!row.normalizedAt) {
-    await ensureNormalized(d1, row);
-    row = (await getYearRow(d1, year))!;
-  }
-  return { row, form: row.normalizedAt ? await readForm(d1, year) : null };
+  return { row, form: await readForm(d1, year) };
 }
 
 export async function getYearRow(d1: D1Database, year: number) {

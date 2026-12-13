@@ -1,6 +1,6 @@
 // 排服事表 API 前後端共用的 Zod Schema 與型別（Single Source of Truth，零 `as`；用 zod/mini 確保可 tree-shake）。
 import * as z from 'zod/mini';
-import type { FormConfig } from './normalize';
+import type { FixedRow, FormConfig } from './normalize';
 
 const RuleStatusSchema = z.enum(['active', 'pending', 'disabled']);
 
@@ -50,6 +50,12 @@ const RuleRowSchema = z.object({
   proposedBy: z.string(),
 });
 
+export const FixedRowSchema: z.ZodMiniType<FixedRow> = z.object({
+  date: z.string(),
+  role: z.string(),
+  names: z.array(z.string()),
+});
+
 export const FormConfigSchema: z.ZodMiniType<FormConfig> = z.object({
   year: z.number(),
   groups: z.array(GroupRowSchema),
@@ -59,6 +65,31 @@ export const FormConfigSchema: z.ZodMiniType<FormConfig> = z.object({
   extraServices: z.array(ExtraServiceRowSchema),
   rules: z.array(RuleRowSchema),
 });
+
+export const ConfigBundleSchema = z.object({
+  year: z.number(),
+  groups: z.array(GroupRowSchema),
+  roles: z.array(RoleRowSchema),
+  events: z.array(EventRowSchema),
+  unavailable: z.array(UnavailableRowSchema),
+  extraServices: z.array(ExtraServiceRowSchema),
+  rules: z.array(RuleRowSchema),
+  fixed: z.optional(z.array(FixedRowSchema)),
+});
+
+/** 解析匯入用的整份 JSON 設定檔（含可選的 fixed 指定格子）。 */
+export function parseConfigJson(text: string): { config: FormConfig; fixed: FixedRow[] } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error('設定檔不是合法的 JSON 格式');
+  }
+  const res = ConfigBundleSchema.safeParse(raw);
+  if (!res.success) throw new Error('設定檔 JSON 欄位格式不對');
+  const { fixed, ...config } = res.data;
+  return { config, fixed: fixed ?? [] };
+}
 
 // ---------- Response Schemas ----------
 
@@ -90,9 +121,7 @@ export type CellRow = z.infer<typeof CellRowSchema>;
 
 export const YearDataSchema = z.object({
   year: z.number(),
-  yaml: z.string(),
-  /** 表單格式的設定；舊資料讀不懂時是 null */
-  config: z.catch(z.nullable(FormConfigSchema), null),
+  config: FormConfigSchema,
   version: z.number(),
   updatedAt: z.string(),
   updatedBy: z.nullable(z.string()),
@@ -146,11 +175,13 @@ const CoercedInt = z.pipe(z.coerce.number(), z.int());
 
 export const CreateYearBodySchema = z.object({
   year: CoercedInt,
-  yaml: z.string(),
+  config: FormConfigSchema,
+  fixed: z.optional(z.array(FixedRowSchema)),
 });
 
 export const ImportConfigBodySchema = z.object({
-  yaml: z.string(),
+  config: FormConfigSchema,
+  fixed: z.optional(z.array(FixedRowSchema)),
   version: CoercedInt,
   summary: z.optional(z.string()),
 });

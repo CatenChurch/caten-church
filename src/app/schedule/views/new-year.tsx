@@ -1,15 +1,16 @@
 /** @jsxImportSource hono/jsx/dom */
-// 「＋ 新年度」頁：建立新年度設定，可從目前年度複製 YAML 並替換年份。
+// 「＋ 新年度」頁：建立新年度設定，可從目前年度複製 JSON 設定並替換年份。
 import { useState } from 'hono/jsx/dom';
+import { parseConfigJson } from '../../../schedule/api-types';
 import type { FormConfig } from '../../../schedule/normalize';
 import { useApi, useRunAction } from '../api';
-import { yamlForYear } from '../year';
+import { copyFormForYear, emptyFormForYear } from '../year';
 
 interface Props {
   isAdmin: boolean;
   existingYears: number[];
-  /** 若目前有載入年度，可一鍵複製其 YAML（不含指定格子） */
-  copyFrom: { year: number; config: FormConfig | null; yaml: string } | null;
+  /** 若目前有載入年度，可一鍵複製其設定（不含指定格子） */
+  copyFrom: { year: number; config: FormConfig } | null;
 }
 
 /** 建立年度時預設的年份：明年；明年已經有了就用今年（例如年底補排今年的年末禱告會）；都有了就接在最後一年後面。 */
@@ -25,14 +26,16 @@ export function NewYear({ isAdmin, existingYears, copyFrom }: Props) {
   const api = useApi();
   const run = useRunAction();
   const [year, setYear] = useState(String(defaultNewYear(existingYears)));
-  const [yaml, setYaml] = useState('');
+  const [jsonText, setJsonText] = useState('');
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
     setSaving(true);
     try {
       const ok = await run(async () => {
-        await api.createYear(Number(year), yaml);
+        const targetYear = Number(year);
+        const { config, fixed } = parseConfigJson(jsonText);
+        await api.createYear(targetYear, config, fixed);
         return true;
       });
       if (ok) location.search = `?year=${year}`;
@@ -63,35 +66,43 @@ export function NewYear({ isAdmin, existingYears, copyFrom }: Props) {
             />
           </div>
           <div class="field-group">
-            <label class="field-label" for="new-year-yaml">
-              設定檔（YAML）
+            <label class="field-label" for="new-year-json">
+              設定檔（JSON）
             </label>
             <p class="muted">
-              貼上包含人員、崗位、規則與聚會日期的 YAML 設定檔，建立後就能開始排班與編輯。
+              可一鍵複製現有年度的設定，或貼上包含人員、崗位、規則與聚會日期的 JSON 設定檔。
             </p>
-            {copyFrom ? (
+            <div class="toolbar">
+              {copyFrom ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setJsonText(
+                      JSON.stringify(copyFormForYear(copyFrom.config, Number(year)), null, 2),
+                    )
+                  }
+                >
+                  複製 {copyFrom.year} 年的設定
+                </button>
+              ) : null}
               <button
+                class="ghost"
                 type="button"
-                onClick={() =>
-                  void run(async () => {
-                    const base = copyFrom.config
-                      ? (await import('../../../schedule/yaml')).toYaml(copyFrom.config)
-                      : copyFrom.yaml;
-                    setYaml(yamlForYear(base, Number(year)));
-                  })
-                }
+                onClick={() => setJsonText(JSON.stringify(emptyFormForYear(Number(year)), null, 2))}
               >
-                複製 {copyFrom.year} 年的設定
+                填入空白範本
               </button>
-            ) : null}
+            </div>
             <textarea
-              id="new-year-yaml"
+              id="new-year-json"
               rows={14}
-              placeholder="貼上該年度的設定檔（YAML）"
+              class="code"
+              placeholder="貼上該年度的設定檔（JSON）"
               spellcheck={false}
-              value={yaml}
+              value={jsonText}
               onInput={(e) => {
-                if (e.currentTarget instanceof HTMLTextAreaElement) setYaml(e.currentTarget.value);
+                if (e.currentTarget instanceof HTMLTextAreaElement)
+                  setJsonText(e.currentTarget.value);
               }}
             />
           </div>

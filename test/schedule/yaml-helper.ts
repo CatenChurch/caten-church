@@ -1,6 +1,6 @@
-// YAML 匯出入專用模組（唯一依賴 js-yaml 的地方，前端僅在進階 YAML／複製年度／自訂規則參數時按需載入）。
+// 測試用 YAML 輔助模組（僅供迴歸／golden 測試讀寫範例 YAML，產品程式碼已全面改為純 JSON）。
 import { dump as yamlDump, load as yamlLoad } from 'js-yaml';
-import { type Config, buildServices, fromDict } from './config';
+import { type Config, buildServices, fromDict } from '../../src/schedule/config';
 import {
   type FixedRow,
   type FormConfig,
@@ -8,8 +8,8 @@ import {
   fromRaw,
   sortForm,
   toRaw,
-} from './normalize';
-import type { Prepared } from './pipeline';
+} from '../../src/schedule/normalize';
+import type { Prepared } from '../../src/schedule/pipeline';
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);

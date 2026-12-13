@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { type SolveRunner, executeSolve } from '../../src/app/schedule/views/solve';
 import { prepareSolve } from '../../src/schedule/pipeline';
-import { prepare } from '../../src/schedule/yaml';
+import { prepare } from './yaml-helper';
 
 const sample = readFileSync(new URL('../../examples/範例設定.yaml', import.meta.url), 'utf8');
 

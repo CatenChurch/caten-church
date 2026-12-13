@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { RULE_TYPES } from '../../src/schedule/config';
-import { fromYaml, loadYaml, toYaml } from '../../src/schedule/yaml';
+import { fromYaml, loadYaml, toYaml } from './yaml-helper';
 import {
   RULE_FORMS,
   changeType,

@@ -1,7 +1,7 @@
 /** @jsxImportSource hono/jsx/dom */
-// 一條規則的「種類＋寫法」：照 src/schedule/rule-form.ts 的欄位表畫表單，不用再手寫 YAML。
+// 一條規則的「種類＋寫法」：照 src/schedule/rule-form.ts 的欄位表畫表單，不用再手寫 JSON。
 // 表單沒照顧到的欄位放在「其他寫法」，原樣保留。改動直接寫回 row（工作台的草稿）。
-import { useEffect, useRef, useState } from 'hono/jsx/dom';
+import { useState } from 'hono/jsx/dom';
 import type { RuleRow } from '../../../schedule/normalize';
 import {
   COND_FIELDS,
@@ -47,27 +47,13 @@ const listOf = (s: string) => [...new Set(splitNames(s))];
 /** 每月第幾週要存成數字，跟設定檔原本的寫法一樣 */
 const numbersIfAll = (xs: string[]) => (xs.every((x) => /^\d+$/.test(x)) ? xs.map(Number) : xs);
 
+const jsonText = (v: Params) => (Object.keys(v).length ? JSON.stringify(v, null, 2) : '');
+
 export function RuleParams(props: Props) {
   const { row, editable } = props;
   const [type, setTypeState] = useState(row.type);
   const [params, setParamsState] = useState<Params>(row.params);
-  const [extraText, setExtraText] = useState('');
-  const extraReq = useRef(0);
-
-  const loadExtraText = (extra: Params) => {
-    if (!Object.keys(extra).length) {
-      setExtraText('');
-      return;
-    }
-    const id = ++extraReq.current;
-    void import('../../../schedule/yaml').then(({ dumpYamlFragment }) => {
-      if (extraReq.current === id) setExtraText(dumpYamlFragment(extra));
-    });
-  };
-
-  useEffect(() => {
-    loadExtraText(extraParams(row.type, row.params));
-  }, []);
+  const [extraText, setExtraText] = useState(() => jsonText(extraParams(row.type, row.params)));
 
   const write = (next: Params) => {
     row.params = next;
@@ -78,30 +64,21 @@ export function RuleParams(props: Props) {
     row.type = to;
     setTypeState(to);
     write(next);
-    loadExtraText(extraParams(to, next));
+    setExtraText(jsonText(extraParams(to, next)));
   };
   const setExtra = (text: string) => {
     setExtraText(text);
-    const id = ++extraReq.current;
-    const apply = (parsed: unknown) => {
-      if (extraReq.current !== id) return;
-      if (!isRecord(parsed)) throw new Error('要寫成「欄位: 值」的格式');
+    try {
+      const parsed: unknown = text.trim() ? JSON.parse(text) : {};
+      if (!isRecord(parsed)) throw new Error('要寫成 JSON 物件格式（例如 {"key": "value"}）');
       const keys = formKeys(type);
       const kept: Params = {};
       for (const [k, v] of Object.entries(params)) if (keys.has(k)) kept[k] = v;
       write({ ...kept, ...parsed });
       props.onBad('');
-    };
-    if (!text.trim()) {
-      apply({});
-      return;
+    } catch (err) {
+      props.onBad(`其他寫法看不懂：${errorMessage(err).split('\n')[0]}`);
     }
-    void import('../../../schedule/yaml')
-      .then(({ loadYamlFragment }) => apply(loadYamlFragment(text)))
-      .catch((err) => {
-        if (extraReq.current === id)
-          props.onBad(`其他寫法看不懂：${errorMessage(err).split('\n')[0]}`);
-      });
   };
 
   const fields = RULE_FORMS[type];

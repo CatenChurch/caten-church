@@ -4,6 +4,7 @@ import { createScheduleApi } from '../../src/app/schedule/api';
 import {
   parseCalendarStatus,
   parseChanges,
+  parseConfigJson,
   parseMe,
   parseMembers,
   parseRuleCreated,
@@ -32,10 +33,9 @@ describe('schedule API boundary parsers', () => {
     expect(() => parseYears([{ year: '2027' }])).toThrow();
   });
 
-  it('parses /years/:year with valid config or null config', () => {
+  it('parses /years/:year and validates config JSON bundle', () => {
     const raw = {
       year: 2027,
-      yaml: 'year: 2027',
       config: {
         year: 2027,
         groups: [],
@@ -61,7 +61,7 @@ describe('schedule API boundary parsers', () => {
     };
     const parsed = parseYearData(raw);
     expect(parsed.year).toBe(2027);
-    expect(parsed.config?.year).toBe(2027);
+    expect(parsed.config.year).toBe(2027);
     expect(parsed.cells[0]).toEqual({
       date: '2027-01-03',
       role: '司會',
@@ -71,8 +71,12 @@ describe('schedule API boundary parsers', () => {
       updated_by: 'admin@test',
     });
 
-    const broken = parseYearData({ ...raw, config: { invalid: true } });
-    expect(broken.config).toBeNull();
+    expect(() => parseYearData({ ...raw, config: { invalid: true } })).toThrow();
+    expect(parseConfigJson(JSON.stringify(raw.config))).toEqual({
+      config: raw.config,
+      fixed: [],
+    });
+    expect(() => parseConfigJson('{not json')).toThrow('合法的 JSON');
   });
 
   it('parses members, changes, calendar status, and rule creation', () => {

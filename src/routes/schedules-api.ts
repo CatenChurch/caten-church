@@ -30,9 +30,9 @@ import {
   coerceFixed,
   coerceSection,
   nextProposalId,
+  sortForm,
   validateForm,
 } from '../schedule/normalize';
-import { fixedFromYaml, fromYaml, loadYaml, toYaml } from '../schedule/yaml';
 import {
   CreateYearBodySchema,
   ImportConfigBodySchema,
@@ -44,7 +44,6 @@ import {
   SaveSectionBodySchema,
   type YearData,
 } from '../schedule/api-types';
-import { fixedOf } from '../schedule/sheet';
 
 /** RESTful JSON API for the service schedule workbench (`/api/schedules/*`). */
 export const schedulesApi = new Hono<AppEnv>();
@@ -83,16 +82,18 @@ function badRequestOnError<T>(prefix: string, fn: () => T): T {
   }
 }
 
-/** 讀匯入或建立年度用的整份 YAML：設定和指定格子。格式不對就回 400。 */
-function parseImport(text: string, year: number): { form: FormConfig; fixed: FixedRow[] } {
-  if (typeof text !== 'string') throw new ApiError(400, '缺少設定檔內容');
+/** 驗證匯入或建立年度用的整份 JSON 設定與指定格子。格式不對就回 400。 */
+function parseImport(
+  input: FormConfig,
+  fixedInput: readonly FixedRow[] | undefined,
+  year: number,
+): { form: FormConfig; fixed: FixedRow[] } {
   return badRequestOnError('設定檔有問題', () => {
-    const cfg = loadYaml(text);
-    if (cfg.year !== year) throw new Error(`設定檔的 year 是 ${cfg.year}，不是 ${year}`);
-    const form = { ...fromYaml(text), year };
+    if (input.year !== year) throw new Error(`設定檔的 year 是 ${input.year}，不是 ${year}`);
+    const form = sortForm(input);
     validateForm(form);
     const fixed = coerceFixed(
-      fixedFromYaml(text),
+      fixedInput ?? [],
       year,
       form.roles.map((r) => r.name),
     );
@@ -192,7 +193,7 @@ schedulesApi.post('/years', async (c) => {
   requireAdmin(actor);
   const b = await readBody(c, CreateYearBodySchema, '缺少設定檔內容或年份不對');
   const year = parseYear(String(b.year));
-  const { form, fixed } = parseImport(b.yaml, year);
+  const { form, fixed } = parseImport(b.config, b.fixed, year);
   if (!(await createYear(c.env.DB, form, fixed, actor.email)))
     throw new ApiError(409, `${year} 年已經有了`);
   return c.json({ ok: true }, 201);
@@ -207,9 +208,6 @@ schedulesApi.get('/years/:year', async (c) => {
 
   const body: YearData = {
     year,
-    /** plugin 格式的整份設定，含指定格子；讀不懂的舊資料原樣給，讓管理員修 */
-    yaml: form ? toYaml(form, fixedOf(cells)) : y.configYaml,
-    /** 表單格式的設定；YAML 讀不懂（舊資料）時是 null，要先在「進階」修好 */
     config: form,
     version: y.version,
     updatedAt: y.updatedAt,
@@ -226,13 +224,13 @@ schedulesApi.get('/years/:year', async (c) => {
   return c.json(body);
 });
 
-/** 進階：整份 YAML 匯入（管理員）。資料表跟著換成這份的內容，`fixed:` 換掉服事表上的指定格子。 */
+/** 進階：整份 JSON 設定匯入（管理員）。資料表跟著換成這份的內容，`fixed` 換掉服事表上的指定格子。 */
 schedulesApi.put('/years/:year/config', async (c) => {
   const actor = await requireActor(c);
   requireAdmin(actor);
   const year = parseYear(c.req.param('year'));
   const b = await readBody(c, ImportConfigBodySchema, '缺少設定檔內容或版本不對');
-  const { form, fixed } = parseImport(b.yaml, year);
+  const { form, fixed } = parseImport(b.config, b.fixed, year);
   await loadForm(c, year); // 404 if missing
   const version = await saveOrConflict(
     c,

@@ -53,7 +53,7 @@ export interface ScheduleApi {
   getMe: () => Promise<Me>;
   listYears: () => Promise<YearSummary[]>;
   getYear: (year: number) => Promise<YearData>;
-  createYear: (year: number, yaml: string) => Promise<void>;
+  createYear: (year: number, config: FormConfig, fixed?: FixedRow[]) => Promise<void>;
   patchCells: (
     year: number,
     payload: { changes: CellPatch[]; summary: string; action?: string; report?: string },
@@ -66,7 +66,13 @@ export interface ScheduleApi {
   ) => Promise<void>;
   saveFixed: (year: number, items: FixedRow[], expect: FixedRow[]) => Promise<void>;
   proposeRule: (year: number, text: string) => Promise<{ id: string }>;
-  importConfig: (year: number, yaml: string, version: number, summary: string) => Promise<void>;
+  importConfig: (
+    year: number,
+    config: FormConfig,
+    version: number,
+    summary: string,
+    fixed?: FixedRow[],
+  ) => Promise<void>;
   listMembers: () => Promise<Member[]>;
   inviteMember: (form: { email: string; name: string; role: string }) => Promise<void>;
   removeMember: (email: string) => Promise<void>;
@@ -80,8 +86,8 @@ export function createScheduleApi(request: JsonRequester = requestJson): Schedul
     getMe: async () => parseMe(await request('GET', '/me')),
     listYears: async () => parseYears(await request('GET', '/years')),
     getYear: async (year) => parseYearData(await request('GET', `/years/${year}`)),
-    createYear: async (year, yaml) => {
-      await request('POST', '/years', { year, yaml });
+    createYear: async (year, config, fixed) => {
+      await request('POST', '/years', fixed?.length ? { year, config, fixed } : { year, config });
     },
     patchCells: async (year, payload) => {
       await request('PATCH', `/years/${year}/cells`, payload);
@@ -94,8 +100,12 @@ export function createScheduleApi(request: JsonRequester = requestJson): Schedul
     },
     proposeRule: async (year, text) =>
       parseRuleCreated(await request('POST', `/years/${year}/rules`, { text })),
-    importConfig: async (year, yaml, version, summary) => {
-      await request('PUT', `/years/${year}/config`, { yaml, version, summary });
+    importConfig: async (year, config, version, summary, fixed) => {
+      await request(
+        'PUT',
+        `/years/${year}/config`,
+        fixed?.length ? { config, fixed, version, summary } : { config, version, summary },
+      );
     },
     listMembers: async () => parseMembers(await request('GET', '/members')),
     inviteMember: async (form) => {

@@ -23,7 +23,6 @@
     "drizzle-orm": "^0.45.4",
     "highs": "^1.16.0",
     "hono": "^4.13.18",
-    "js-yaml": "^5.5.0",
     "read-excel-file": "^9.3.26",
     "write-excel-file": "^4.1.1",
     "zod": "^4.6.7"
@@ -34,6 +33,7 @@
     "@types/node": "^26.6.6",
     "drizzle-kit": "^0.31.11",
     "esbuild": "^0.28.2",
+    "js-yaml": "^5.5.0",
     "prettier": "^3.10.1",
     "typescript": "^7.0.2",
     "vitest": "^5.1.0",

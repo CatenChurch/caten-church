@@ -9,7 +9,7 @@ import {
   validateForm,
 } from '../../src/schedule/normalize';
 import { check } from '../../src/schedule/pipeline';
-import { fixedFromYaml, fromYaml, prepare, toYaml } from '../../src/schedule/yaml';
+import { fixedFromYaml, fromYaml, prepare, toYaml } from './yaml-helper';
 
 const exampleYaml = readFileSync(new URL('../../examples/範例設定.yaml', import.meta.url), 'utf8');
 const golden = new URL('./golden/', import.meta.url);
