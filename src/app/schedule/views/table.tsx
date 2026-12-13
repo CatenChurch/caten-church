@@ -222,7 +222,7 @@ export function TableView(props: TableViewProps) {
             wrap: true,
           })),
         ),
-        columns: [{ width: 10 }, ...rows[0].slice(1).map(() => ({ width: 9 }))],
+        columns: [{ width: 10 }, ...(rows[0]?.slice(1) ?? []).map(() => ({ width: 9 }))],
         stickyRowsCount: 2,
         stickyColumnsCount: 1,
       };
@@ -272,20 +272,20 @@ export function TableView(props: TableViewProps) {
       await props.onReloadYear();
       props.onFlash(`已匯入 ${changes.length} 格`);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
-        await tell(`${e.message}\n\n已經重新載入，請再確認一次預覽。`);
-        const latestTable = await props.onReloadYear();
-        setImp((cur) =>
-          cur
-            ? {
-                ...cur,
-                diff: diffImport(cur.grids, prep, latestTable, { clearBlanks: cur.clearBlanks }),
-              }
-            : null,
-        );
-      } else {
+      if (!(e instanceof ApiError && e.status === 409)) {
         await props.onFailWrite(e);
+        return;
       }
+      await tell(`${e.message}\n\n已經重新載入，請再確認一次預覽。`);
+      const latestTable = await props.onReloadYear();
+      setImp((cur) =>
+        cur
+          ? {
+              ...cur,
+              diff: diffImport(cur.grids, prep, latestTable, { clearBlanks: cur.clearBlanks }),
+            }
+          : null,
+      );
     }
   };
 

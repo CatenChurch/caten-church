@@ -25,55 +25,27 @@ import { onChecked, onValue } from '../dom';
 import { fmtTime } from '../time';
 import { RuleParams } from './rule-params';
 
-type BaseField = { label: string; hint?: string; wide?: boolean };
+interface BaseField {
+  label: string;
+  hint?: string;
+  wide?: boolean;
+}
+
+interface ValueField<T, K extends string, V> extends BaseField {
+  kind: K;
+  get: (row: T) => V;
+  set: (row: T, v: V) => void;
+}
 
 type Field<T> =
-  | (BaseField & {
-      kind: 'text';
-      placeholder?: string;
-      datalist?: string;
-      get: (row: T) => string;
-      set: (row: T, v: string) => void;
-    })
-  | (BaseField & {
-      kind: 'textarea';
-      placeholder?: string;
-      get: (row: T) => string;
-      set: (row: T, v: string) => void;
-    })
-  | (BaseField & {
-      kind: 'date';
-      get: (row: T) => string;
-      set: (row: T, v: string) => void;
-    })
-  | (BaseField & {
-      kind: 'number';
-      placeholder?: string;
-      get: (row: T) => number | null;
-      set: (row: T, v: number | null) => void;
-    })
-  | (BaseField & {
-      kind: 'check';
-      get: (row: T) => boolean;
-      set: (row: T, v: boolean) => void;
-    })
-  | (BaseField & {
-      kind: 'list';
-      placeholder?: string;
-      datalist?: string;
-      get: (row: T) => string[];
-      set: (row: T, v: string[]) => void;
-    })
-  | (BaseField & {
-      kind: 'select';
-      options: Array<[string, string]>;
-      get: (row: T) => string;
-      set: (row: T, v: string) => void;
-    })
-  | (BaseField & {
-      kind: 'rule';
-      getRow: (row: T) => RuleRow;
-    });
+  | (ValueField<T, 'text', string> & { placeholder?: string; datalist?: string })
+  | (ValueField<T, 'textarea', string> & { placeholder?: string })
+  | ValueField<T, 'date', string>
+  | (ValueField<T, 'number', number | null> & { placeholder?: string })
+  | ValueField<T, 'check', boolean>
+  | (ValueField<T, 'list', string[]> & { placeholder?: string; datalist?: string })
+  | (ValueField<T, 'select', string> & { options: Array<[string, string]> })
+  | (BaseField & { kind: 'rule'; getRow: (row: T) => RuleRow });
 
 const listOf = (s: string) => splitNames(s).filter((x, i, a) => a.indexOf(x) === i);
 
@@ -487,6 +459,280 @@ function AdvancedYamlPanel(props: {
   );
 }
 
+const UNAVAILABLE_FIELDS: Array<Field<UnavailableRow>> = [
+  {
+    kind: 'text',
+    label: '誰',
+    placeholder: '名字',
+    datalist: 'people-list',
+    get: (r) => r.person,
+    set: (r, v) => {
+      r.person = v;
+    },
+  },
+  {
+    kind: 'select',
+    label: '不能／只可以',
+    options: [
+      ['false', '不能'],
+      ['true', '只可以'],
+    ],
+    get: (r) => String(r.only),
+    set: (r, v) => {
+      r.only = v === 'true';
+    },
+  },
+  {
+    kind: 'text',
+    label: '什麼時候',
+    placeholder: 'Q2、3/7、2027-07-01~2027-08-15',
+    get: (r) => r.when,
+    set: (r, v) => {
+      r.when = v;
+    },
+  },
+  {
+    kind: 'text',
+    label: '備註',
+    placeholder: '可不填',
+    get: (r) => r.note,
+    set: (r, v) => {
+      r.note = v;
+    },
+  },
+];
+
+const EVENT_FIELDS: Array<Field<EventRow>> = [
+  {
+    kind: 'date',
+    label: '日期',
+    get: (r) => r.date,
+    set: (r, v) => {
+      r.date = v;
+    },
+  },
+  {
+    kind: 'text',
+    label: '節日',
+    placeholder: '例如：復活節/聖餐',
+    wide: true,
+    get: (r) => r.name,
+    set: (r, v) => {
+      r.name = v;
+    },
+  },
+];
+
+const RULE_FIELDS: Array<Field<RuleRow>> = [
+  {
+    kind: 'text',
+    label: '編號',
+    get: (r) => r.id,
+    set: (r, v) => {
+      r.id = v;
+    },
+  },
+  {
+    kind: 'select',
+    label: '狀態',
+    options: Object.entries(RULE_STATUS_NAME),
+    get: (r) => r.status,
+    set: (r, v) => {
+      if (isRuleStatus(v)) r.status = v;
+    },
+  },
+  {
+    kind: 'textarea',
+    label: '中文說明',
+    wide: true,
+    get: (r) => r.text,
+    set: (r, v) => {
+      r.text = v;
+    },
+  },
+  {
+    kind: 'select',
+    label: '一定要／盡量',
+    options: [
+      ['null', '照種類預設'],
+      ['true', '一定要'],
+      ['false', '盡量'],
+    ],
+    get: (r) => String(r.hard),
+    set: (r, v) => {
+      r.hard = v === 'true' ? true : v === 'false' ? false : null;
+    },
+  },
+  {
+    kind: 'number',
+    label: '權重',
+    placeholder: '可不填',
+    get: (r) => r.weight,
+    set: (r, v) => {
+      r.weight = v;
+    },
+  },
+  {
+    kind: 'rule',
+    label: '寫法',
+    wide: true,
+    getRow: (r) => r,
+  },
+];
+
+const GROUP_FIELDS: Array<Field<GroupRow>> = [
+  {
+    kind: 'text',
+    label: '群組',
+    get: (r) => r.name,
+    set: (r, v) => {
+      r.name = v;
+    },
+  },
+  {
+    kind: 'list',
+    label: '成員',
+    wide: true,
+    datalist: 'people-list',
+    get: (r) => r.members,
+    set: (r, v) => {
+      r.members = v;
+    },
+  },
+];
+
+const ROLE_FIELDS: Array<Field<RoleRow>> = [
+  {
+    kind: 'text',
+    label: '崗位',
+    get: (r) => r.name,
+    set: (r, v) => {
+      r.name = v;
+    },
+  },
+  {
+    kind: 'number',
+    label: '每週幾人',
+    get: (r) => r.count,
+    set: (r, v) => {
+      r.count = v ?? 1;
+    },
+  },
+  {
+    kind: 'check',
+    label: '人手填',
+    get: (r) => r.input,
+    set: (r, v) => {
+      r.input = v;
+    },
+  },
+  {
+    kind: 'check',
+    label: '每週都有',
+    get: (r) => r.weekly,
+    set: (r, v) => {
+      r.weekly = v;
+    },
+  },
+  {
+    kind: 'list',
+    label: '可以排的人',
+    wide: true,
+    get: (r) => r.pool,
+    set: (r, v) => {
+      r.pool = v;
+    },
+  },
+  {
+    kind: 'list',
+    label: '只能人手填的人',
+    wide: true,
+    placeholder: '可不填',
+    get: (r) => r.manual,
+    set: (r, v) => {
+      r.manual = v;
+    },
+  },
+];
+
+const EXTRA_SERVICE_FIELDS: Array<Field<ExtraServiceRow>> = [
+  {
+    kind: 'date',
+    label: '日期',
+    get: (r) => r.date,
+    set: (r, v) => {
+      r.date = v;
+    },
+  },
+  {
+    kind: 'text',
+    label: '名稱',
+    get: (r) => r.name,
+    set: (r, v) => {
+      r.name = v;
+    },
+  },
+  {
+    kind: 'text',
+    label: '時間',
+    placeholder: '19:30-21:00，不填＝整天',
+    get: (r) => r.time,
+    set: (r, v) => {
+      r.time = v;
+    },
+  },
+  {
+    kind: 'list',
+    label: '要排的崗位',
+    wide: true,
+    get: (r) => r.roles,
+    set: (r, v) => {
+      r.roles = v;
+    },
+  },
+  {
+    kind: 'list',
+    label: '要人手填的崗位',
+    placeholder: '例如：領唱',
+    get: (r) => r.needInput,
+    set: (r, v) => {
+      r.needInput = v;
+    },
+  },
+];
+
+function fixedFields(roleOptions: Array<[string, string]>): Array<Field<FixedRow>> {
+  return [
+    {
+      kind: 'date',
+      label: '日期',
+      get: (r) => r.date,
+      set: (r, v) => {
+        r.date = v;
+      },
+    },
+    {
+      kind: 'select',
+      label: '崗位',
+      options: roleOptions,
+      get: (r) => r.role,
+      set: (r, v) => {
+        r.role = v;
+      },
+    },
+    {
+      kind: 'list',
+      label: '誰',
+      placeholder: '多個人用「、」分開',
+      datalist: 'people-list',
+      get: (r) => r.names,
+      set: (r, v) => {
+        r.names = v;
+      },
+    },
+  ];
+}
+
 export interface ConfigViewProps {
   year: number;
   version: number;
@@ -590,48 +836,7 @@ export function ConfigView(props: ConfigViewProps) {
           '誰哪些時候不能服事。時間可以寫 Q2（整季）、3月、3/7（某一天）、或 2027-07-01~2027-08-15（一段期間）。只知道哪些時候可以的同工，選「只可以」，其他日子就都不排；同一個人寫好幾筆「只可以」，每一筆的時間都可以。',
         addOnTop: true,
         open: true,
-        fields: [
-          {
-            kind: 'text',
-            label: '誰',
-            placeholder: '名字',
-            datalist: 'people-list',
-            get: (r: UnavailableRow) => r.person,
-            set: (r, v) => {
-              r.person = v;
-            },
-          },
-          {
-            kind: 'select',
-            label: '不能／只可以',
-            options: [
-              ['false', '不能'],
-              ['true', '只可以'],
-            ],
-            get: (r) => String(r.only),
-            set: (r, v) => {
-              r.only = v === 'true';
-            },
-          },
-          {
-            kind: 'text',
-            label: '什麼時候',
-            placeholder: 'Q2、3/7、2027-07-01~2027-08-15',
-            get: (r) => r.when,
-            set: (r, v) => {
-              r.when = v;
-            },
-          },
-          {
-            kind: 'text',
-            label: '備註',
-            placeholder: '可不填',
-            get: (r) => r.note,
-            set: (r, v) => {
-              r.note = v;
-            },
-          },
-        ],
+        fields: UNAVAILABLE_FIELDS,
         blank: () => ({ person: '', when: '', only: false, note: '' }),
       })}
 
@@ -639,26 +844,7 @@ export function ConfigView(props: ConfigViewProps) {
         title: '行事曆',
         intro:
           '有節日的主日。規則會照節日名稱判斷，例如名稱裡有「聖餐」就套用聖餐的規則；同一天有兩個節日用「/」分開。',
-        fields: [
-          {
-            kind: 'date',
-            label: '日期',
-            get: (r: EventRow) => r.date,
-            set: (r, v) => {
-              r.date = v;
-            },
-          },
-          {
-            kind: 'text',
-            label: '節日',
-            placeholder: '例如：復活節/聖餐',
-            wide: true,
-            get: (r) => r.name,
-            set: (r, v) => {
-              r.name = v;
-            },
-          },
-        ],
+        fields: EVENT_FIELDS,
         blank: () => ({ date: '', name: '' }),
       })}
 
@@ -675,38 +861,10 @@ export function ConfigView(props: ConfigViewProps) {
         }}
         onSaved={props.onSaved}
         onFailWrite={props.onFailWrite}
-        fields={[
-          {
-            kind: 'date',
-            label: '日期',
-            get: (r) => r.date,
-            set: (r, v) => {
-              r.date = v;
-            },
-          },
-          {
-            kind: 'select',
-            label: '崗位',
-            options: roleOptions,
-            get: (r) => r.role,
-            set: (r, v) => {
-              r.role = v;
-            },
-          },
-          {
-            kind: 'list',
-            label: '誰',
-            placeholder: '多個人用「、」分開',
-            datalist: 'people-list',
-            get: (r) => r.names,
-            set: (r, v) => {
-              r.names = v;
-            },
-          },
-        ]}
+        fields={fixedFields(roleOptions)}
         blank={() => ({
           date: '',
-          role: c.roles.find((r) => r.input)?.name ?? c.roles[0]?.name ?? '',
+          role: cfg.roles.find((r) => r.input)?.name ?? cfg.roles[0]?.name ?? '',
           names: [],
         })}
       />
@@ -717,64 +875,9 @@ export function ConfigView(props: ConfigViewProps) {
         title: '規則',
         intro:
           '「中文說明」是給人看的；排班程式只看「種類」和下面的欄位。待處理的規則選好種類、填好欄位，把狀態改成「生效」再儲存。管理員和排班者都可以改。',
-        fields: [
-          {
-            kind: 'text',
-            label: '編號',
-            get: (r: RuleRow) => r.id,
-            set: (r, v) => {
-              r.id = v;
-            },
-          },
-          {
-            kind: 'select',
-            label: '狀態',
-            options: Object.entries(RULE_STATUS_NAME),
-            get: (r) => r.status,
-            set: (r, v) => {
-              if (isRuleStatus(v)) r.status = v;
-            },
-          },
-          {
-            kind: 'textarea',
-            label: '中文說明',
-            wide: true,
-            get: (r) => r.text,
-            set: (r, v) => {
-              r.text = v;
-            },
-          },
-          {
-            kind: 'select',
-            label: '一定要／盡量',
-            options: [
-              ['null', '照種類預設'],
-              ['true', '一定要'],
-              ['false', '盡量'],
-            ],
-            get: (r) => String(r.hard),
-            set: (r, v) => {
-              r.hard = v === 'true' ? true : v === 'false' ? false : null;
-            },
-          },
-          {
-            kind: 'number',
-            label: '權重',
-            placeholder: '可不填',
-            get: (r) => r.weight,
-            set: (r, v) => {
-              r.weight = v;
-            },
-          },
-          {
-            kind: 'rule',
-            label: '寫法',
-            wide: true,
-            getRow: (r) => r,
-          },
-        ],
+        fields: RULE_FIELDS,
         blank: () => ({
-          id: nextProposalId(c.rules),
+          id: nextProposalId(cfg.rules),
           text: '',
           type: 'note',
           hard: null,
@@ -788,26 +891,7 @@ export function ConfigView(props: ConfigViewProps) {
       {renderSection('groups', {
         title: '群組',
         intro: '崗位的名單可以寫「group:執事」代表整個群組。',
-        fields: [
-          {
-            kind: 'text',
-            label: '群組',
-            get: (r: GroupRow) => r.name,
-            set: (r, v) => {
-              r.name = v;
-            },
-          },
-          {
-            kind: 'list',
-            label: '成員',
-            wide: true,
-            datalist: 'people-list',
-            get: (r) => r.members,
-            set: (r, v) => {
-              r.members = v;
-            },
-          },
-        ],
+        fields: GROUP_FIELDS,
         blank: () => ({ name: '', members: [] }),
       })}
 
@@ -815,110 +899,14 @@ export function ConfigView(props: ConfigViewProps) {
         title: '崗位',
         intro:
           '「可以排的人」可以寫名字或 group:群組。勾「人手填」的崗位排班不會動，只讀「指定格子」。',
-        fields: [
-          {
-            kind: 'text',
-            label: '崗位',
-            get: (r: RoleRow) => r.name,
-            set: (r, v) => {
-              r.name = v;
-            },
-          },
-          {
-            kind: 'number',
-            label: '每週幾人',
-            get: (r) => r.count,
-            set: (r, v) => {
-              r.count = v ?? 1;
-            },
-          },
-          {
-            kind: 'check',
-            label: '人手填',
-            get: (r) => r.input,
-            set: (r, v) => {
-              r.input = v;
-            },
-          },
-          {
-            kind: 'check',
-            label: '每週都有',
-            get: (r) => r.weekly,
-            set: (r, v) => {
-              r.weekly = v;
-            },
-          },
-          {
-            kind: 'list',
-            label: '可以排的人',
-            wide: true,
-            get: (r) => r.pool,
-            set: (r, v) => {
-              r.pool = v;
-            },
-          },
-          {
-            kind: 'list',
-            label: '只能人手填的人',
-            wide: true,
-            placeholder: '可不填',
-            get: (r) => r.manual,
-            set: (r, v) => {
-              r.manual = v;
-            },
-          },
-        ],
+        fields: ROLE_FIELDS,
         blank: () => ({ name: '', count: 1, input: false, weekly: true, pool: [], manual: [] }),
       })}
 
       {renderSection('extraServices', {
         title: '特別聚會',
         intro: '主日以外要排的聚會，例如 12/31 年末禱告會。',
-        fields: [
-          {
-            kind: 'date',
-            label: '日期',
-            get: (r: ExtraServiceRow) => r.date,
-            set: (r, v) => {
-              r.date = v;
-            },
-          },
-          {
-            kind: 'text',
-            label: '名稱',
-            get: (r) => r.name,
-            set: (r, v) => {
-              r.name = v;
-            },
-          },
-          {
-            kind: 'text',
-            label: '時間',
-            placeholder: '19:30-21:00，不填＝整天',
-            get: (r) => r.time,
-            set: (r, v) => {
-              r.time = v;
-            },
-          },
-          {
-            kind: 'list',
-            label: '要排的崗位',
-            wide: true,
-            get: (r) => r.roles,
-            set: (r, v) => {
-              r.roles = v;
-            },
-          },
-          {
-            kind: 'list',
-            label: '要人手填的崗位',
-            placeholder: '例如：領唱',
-            get: (r) => r.needInput,
-            set: (r, v) => {
-              r.needInput = v;
-            },
-          },
-        ],
+        fields: EXTRA_SERVICE_FIELDS,
         blank: () => ({ date: '', name: '', tags: [], roles: [], needInput: [], time: '' }),
       })}
 

@@ -91,6 +91,95 @@ function ThemePicker() {
   );
 }
 
+function WorkbenchHeader({ me, years, year }: { me: Me; years: YearSummary[]; year: number }) {
+  return (
+    <header class="wb-header">
+      <div class="wb-brand">
+        <h1>茄典教會服事表</h1>
+        {years.length > 1 ? (
+          <select
+            aria-label="切換年份"
+            value={String(year)}
+            onChange={onValue((v) => {
+              location.search = `?year=${v}`;
+            })}
+          >
+            {years.map((y) => (
+              <option key={y.year} value={y.year} selected={y.year === year}>
+                {y.year} 年
+              </option>
+            ))}
+          </select>
+        ) : year ? (
+          <span class="wb-year-badge">{year} 年</span>
+        ) : null}
+      </div>
+      <div class="wb-controls">
+        <a href="/schedules" class="wb-nav-link">
+          公開服事表
+        </a>
+        <a href="/" class="wb-nav-link">
+          回官網
+        </a>
+        <ThemePicker />
+        <span class="wb-user">
+          {me.name || me.email} · {ROLE_NAME[me.role]}
+        </span>
+      </div>
+    </header>
+  );
+}
+
+function EmptyYearView({
+  me,
+  years,
+  view,
+  flash,
+  onGo,
+  onFlash,
+}: {
+  me: Me;
+  years: YearSummary[];
+  view: ViewId;
+  flash: string;
+  onGo: (next: ViewId) => void;
+  onFlash: (msg: string) => void;
+}) {
+  const existingYears = years.map((y) => y.year);
+  if (me.role !== 'admin') {
+    return <NewYear isAdmin={false} existingYears={existingYears} copyFrom={null} />;
+  }
+  const activeEmpty = view === 'members' ? 'members' : 'new';
+  return (
+    <>
+      <nav class="tabs main">
+        <button
+          type="button"
+          class={activeEmpty === 'new' ? 'on' : ''}
+          onClick={() => onGo('table')}
+        >
+          建立年度
+        </button>
+        <button
+          type="button"
+          class={activeEmpty === 'members' ? 'on' : ''}
+          onClick={() => onGo('members')}
+        >
+          成員
+        </button>
+      </nav>
+      {flash ? <p class="flash">{flash}</p> : null}
+      <main>
+        {activeEmpty === 'members' ? (
+          <Members me={me.email} onFlash={onFlash} />
+        ) : (
+          <NewYear isAdmin existingYears={existingYears} copyFrom={null} />
+        )}
+      </main>
+    </>
+  );
+}
+
 interface LoadedYear {
   data: YearData;
   table: Table;
@@ -223,85 +312,25 @@ function Workbench({ api, runSolve }: { api: ScheduleApi; runSolve?: SolveRunner
         }
       : null;
 
-  const header = (
-    <header class="wb-header">
-      <div class="wb-brand">
-        <h1>茄典教會服事表</h1>
-        {years.length > 1 ? (
-          <select
-            aria-label="切換年份"
-            value={String(year)}
-            onChange={onValue((v) => {
-              location.search = `?year=${v}`;
-            })}
-          >
-            {years.map((y) => (
-              <option key={y.year} value={y.year} selected={y.year === year}>
-                {y.year} 年
-              </option>
-            ))}
-          </select>
-        ) : year ? (
-          <span class="wb-year-badge">{year} 年</span>
-        ) : null}
-      </div>
-      <div class="wb-controls">
-        <a href="/schedules" class="wb-nav-link">
-          公開服事表
-        </a>
-        <a href="/" class="wb-nav-link">
-          回官網
-        </a>
-        <ThemePicker />
-        <span class="wb-user">
-          {me.name || me.email} · {ROLE_NAME[me.role]}
-        </span>
-      </div>
-    </header>
-  );
+  const header = <WorkbenchHeader me={me} years={years} year={year} />;
 
   if (!year) {
-    if (isAdmin) {
-      const activeEmpty = view === 'members' ? 'members' : 'new';
-      return (
-        <>
-          {header}
-          <nav class="tabs main">
-            <button
-              type="button"
-              class={activeEmpty === 'new' ? 'on' : ''}
-              onClick={() => go('table')}
-            >
-              建立年度
-            </button>
-            <button
-              type="button"
-              class={activeEmpty === 'members' ? 'on' : ''}
-              onClick={() => go('members')}
-            >
-              成員
-            </button>
-          </nav>
-          {flash ? <p class="flash">{flash}</p> : null}
-          <main>
-            {activeEmpty === 'members' ? (
-              <Members me={me.email} onFlash={setFlash} />
-            ) : (
-              <NewYear isAdmin existingYears={years.map((y) => y.year)} copyFrom={copyFrom} />
-            )}
-          </main>
-        </>
-      );
-    }
     return (
       <>
         {header}
-        <NewYear isAdmin={false} existingYears={years.map((y) => y.year)} copyFrom={null} />
+        <EmptyYearView
+          me={me}
+          years={years}
+          view={view}
+          flash={flash}
+          onGo={go}
+          onFlash={setFlash}
+        />
       </>
     );
   }
 
-  const activeView = visibleViews.find(([id]) => id === view)?.[0] ?? visibleViews[0][0];
+  const activeView: ViewId = visibleViews.find(([id]) => id === view)?.[0] ?? 'table';
 
   const renderMain = () => {
     if (!loaded) return null;
