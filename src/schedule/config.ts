@@ -249,6 +249,16 @@ export function fromDict(raw: Record<string, any>): Config {
     cfg.unavailable.set(name, set);
   }
 
+  // available_only：只寫「可以」的日期（例如只有 3/7、Q2 可以）；這一年其他日子都算不能服事。
+  // 同一個人寫好幾筆就是聯集；跟 unavailable 一起寫時，兩邊不能的日子都不排。
+  for (const [name, when] of Object.entries(raw.available_only ?? {})) {
+    const ok = parseDates(when, year);
+    const set = cfg.unavailable.get(name) ?? new Set<DateStr>();
+    for (let d = ymd(year, 1, 1); d.startsWith(`${year}-`); d = addDays(d, 1))
+      if (!ok.has(d)) set.add(d);
+    cfg.unavailable.set(name, set);
+  }
+
   (raw.rules ?? []).forEach((r0: Record<string, unknown>, i: number) => {
     // 網站上「待處理」（剛提出、還沒翻成寫法）和「停用」的規則不參與排班和檢查
     if (r0.status !== undefined && r0.status !== 'active') return;

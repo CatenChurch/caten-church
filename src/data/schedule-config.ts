@@ -97,7 +97,12 @@ export async function readForm(d1: D1Database, year: number): Promise<FormConfig
       manual: peopleOf(r.name, 'manual'),
     })),
     events: events.map((e) => ({ date: e.date, name: e.name })),
-    unavailable: unavailable.map((u) => ({ person: u.person, when: u.when, note: u.note })),
+    unavailable: unavailable.map((u) => ({
+      person: u.person,
+      when: u.when,
+      only: u.only,
+      note: u.note,
+    })),
     extraServices: extras.map((x) => ({
       date: x.date,
       name: x.name,
@@ -174,8 +179,8 @@ function replaceRows(d1: D1Database, f: FormConfig, guard: Guard) {
   );
   insert(
     'schedule_unavailable',
-    ['person', '"when"', 'note'],
-    f.unavailable.map((u) => [name(u.person), name(u.when), name(u.note)]),
+    ['person', '"when"', 'only', 'note'],
+    f.unavailable.map((u) => [name(u.person), name(u.when), u.only ? 1 : 0, name(u.note)]),
   );
   insert(
     'schedule_extra_services',

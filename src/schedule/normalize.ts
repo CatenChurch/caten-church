@@ -39,6 +39,8 @@ export interface UnavailableRow {
   person: string;
   /** Q2、3/7、2027-07-01~2027-08-15 */
   when: string;
+  /** true：只有 `when` 可以，其他日子都不能（YAML 的 available_only） */
+  only: boolean;
   note: string;
 }
 export interface ExtraServiceRow {
@@ -140,8 +142,13 @@ export function fromRaw(raw: Record<string, any>): FormConfig {
   }));
 
   const unavailable: UnavailableRow[] = [];
-  for (const [person, when] of Object.entries(raw.unavailable ?? {}))
-    for (const spec of asList(when)) unavailable.push({ person, when: specOf(spec), note: '' });
+  for (const [key, only] of [
+    ['unavailable', false],
+    ['available_only', true],
+  ] as const)
+    for (const [person, when] of Object.entries(raw[key] ?? {}))
+      for (const spec of asList(when))
+        unavailable.push({ person, when: specOf(spec), only, note: '' });
 
   const extraServices: ExtraServiceRow[] = asList(raw.extra_services).map((x0) => {
     const x = x0 as Record<string, unknown>;
@@ -250,8 +257,11 @@ export function toRaw(f: FormConfig, fixed: FixedRow[] = []): Record<string, unk
   }
   if (Object.keys(fixedRaw).length) raw.fixed = fixedRaw;
   const unavailable: Record<string, string[]> = {};
-  for (const u of f.unavailable) (unavailable[u.person] ??= []).push(u.when);
+  const availableOnly: Record<string, string[]> = {};
+  for (const u of f.unavailable)
+    ((u.only ? availableOnly : unavailable)[u.person] ??= []).push(u.when);
   raw.unavailable = unavailable;
+  if (Object.keys(availableOnly).length) raw.available_only = availableOnly;
   raw.rules = f.rules.map((r) => {
     const o: Record<string, unknown> = { id: r.id, text: r.text, type: r.type };
     if (r.hard !== null) o.hard = r.hard;
@@ -414,7 +424,12 @@ export function coerceSection(section: Section, items: unknown, year: number): F
         const o = obj(x);
         const when = str(o.when, 40);
         parseDates(when, year); // 讀不懂的時間現在就擋下來
-        return { person: str(o.person, 40), when, note: str(o.note ?? '', 200) };
+        return {
+          person: str(o.person, 40),
+          when,
+          only: o.only === true || o.only === 'true',
+          note: str(o.note ?? '', 200),
+        };
       });
     case 'extraServices':
       return items.map((x) => {

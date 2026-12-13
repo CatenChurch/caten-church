@@ -57,6 +57,13 @@
       "when": 1797143779429,
       "tag": "0007_schedule_locked_cells",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797144192339,
+      "tag": "0008_schedule_available_only",
+      "breakpoints": true
     }
   ]
 }
