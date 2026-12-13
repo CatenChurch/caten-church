@@ -1,5 +1,6 @@
-// 淺色／深色。「自動」完全交給瀏覽器：CSS 的 prefers-color-scheme 跟著系統設定（見 style.css）。
-// 這裡只處理使用者手動選的淺色或深色，記在這台裝置的瀏覽器裡。
+// 淺色／深色。頁面 <head> 的小腳本一開始就把 data-theme 設成 light 或 dark（手動選的優先，否則跟系統，
+// 系統切換時也會跟著換；見 routes/schedules.tsx），所以 style.css 只需要寫一份深色 token。
+// 這裡處理使用者在工作台手動切換，記在這台裝置的瀏覽器裡。
 export type ThemePref = 'auto' | 'light' | 'dark';
 const KEY = 'service-schedule-theme';
 
@@ -20,6 +21,6 @@ export function setPref(p: ThemePref) {
   } catch {
     // 存不了也沒關係，這次的畫面照樣切換
   }
-  if (p === 'auto') delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = p;
+  const system = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  document.documentElement.dataset.theme = p === 'auto' ? system : p;
 }

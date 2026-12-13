@@ -1,25 +1,37 @@
 /* 茄典教會排服事表工作台 — 延續主站 Warm Sanctuary（暖磚禮拜堂）設計系統，支援淺色／深色模式。 */
+/*
+ * 色彩 token：只用「語意」命名（這個顏色拿來做什麼），不用色相命名。
+ * 淺色寫在 :root，深色只寫一份在 [data-theme='dark']；data-theme 由頁面 <head> 的小腳本
+ * 依「手動選擇 → 系統設定」決定（見 src/routes/schedules.tsx），所以不需要再用 media query 抄一份。
+ * 文字類 token 對它會出現的底色要有 4.5:1、框線類 3:1，由 test/schedule/theme-contrast.test.ts 檢查。
+ */
 :root {
   color-scheme: light;
+  /* 底色：頁面 → 區塊 → 卡片，一層比一層亮（深色模式也是越上層越亮） */
   --bg: #f8f5ef;
   --surface: #f0eae0;
   --panel: #fffdf9;
+  --head: #f3ede4; /* 表頭、左側崗位欄 */
+  --recessed: #e8e0d3; /* 往下凹的格子：設定檔指定、不能在這裡改 */
+  /* 文字 */
   --fg: #2c221e;
-  --muted: #736761;
-  --line: #e4dbd0;
-  --accent: #9c3d2e;
+  --muted: #6b5f59;
+  /* 線 */
+  --line: #e4dbd0; /* 純裝飾的分隔線 */
+  --line-strong: #8a7c74; /* 輸入框、按鈕等可操作元件的框（≥ 3:1） */
+  /* 品牌紅磚 */
+  --accent: #9c3d2e; /* 實心按鈕底、焦點框、圓點 */
   --accent-strong: #7f2f23;
-  --accent-ink: #ffffff;
-  --accent-soft: #f6e9e4;
-  --accent-text: #7f2f23;
+  --accent-ink: #ffffff; /* 實心按鈕上的字 */
+  --accent-soft: #f6e9e4; /* 選取中的分頁、hover 底 */
+  --accent-text: #7f2f23; /* 紅磚色的字 */
+  /* 狀態 */
   --good: #2d6a4f;
   --bad: #c0392b;
-  --warn: #b6863e;
+  --warn: #a5752c; /* 警告色塊、色條（不拿來寫字） */
+  --warn-text: #845d1d; /* 警告文字 */
   --changed: #f6efe0;
-  --changed-line: #b6863e;
-  --fixed: #f0eae0;
-  --head: #f3ede4;
-  --hatch: #ede6dc;
+  --hatch: #e9e1d5; /* 這天沒有這個崗位的斜線 */
   --flash: #e8f0ed;
   --shadow: 0 2px 10px rgba(44, 34, 30, 0.06);
 }
@@ -28,50 +40,25 @@
   --bg: #1e1715;
   --surface: #28201d;
   --panel: #2b221f;
+  --head: #362b27;
+  --recessed: #211a18;
   --fg: #f3ebe4;
   --muted: #b5a79d;
   --line: #3f332e;
+  --line-strong: #7d6c64;
   --accent: #e08272;
   --accent-strong: #eb9a8c;
   --accent-ink: #1e1715;
-  --accent-soft: rgba(224, 130, 114, 0.16);
+  --accent-soft: #46302b;
   --accent-text: #f0a496;
   --good: #81c995;
   --bad: #f28b82;
   --warn: #e2b86b;
+  --warn-text: #e2b86b;
   --changed: #3d3221;
-  --changed-line: #e2b86b;
-  --fixed: #322825;
-  --head: #322825;
-  --hatch: #2e2421;
-  --flash: rgba(129, 201, 149, 0.15);
+  --hatch: #3b2f2b;
+  --flash: #26352b;
   --shadow: 0 2px 12px rgba(0, 0, 0, 0.32);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    color-scheme: dark;
-    --bg: #1e1715;
-    --surface: #28201d;
-    --panel: #2b221f;
-    --fg: #f3ebe4;
-    --muted: #b5a79d;
-    --line: #3f332e;
-    --accent: #e08272;
-    --accent-strong: #eb9a8c;
-    --accent-ink: #1e1715;
-    --accent-soft: rgba(224, 130, 114, 0.16);
-    --accent-text: #f0a496;
-    --good: #81c995;
-    --bad: #f28b82;
-    --warn: #e2b86b;
-    --changed: #3d3221;
-    --changed-line: #e2b86b;
-    --fixed: #322825;
-    --head: #322825;
-    --hatch: #2e2421;
-    --flash: rgba(129, 201, 149, 0.15);
-    --shadow: 0 2px 12px rgba(0, 0, 0, 0.32);
-  }
 }
 
 html {
@@ -83,9 +70,6 @@ html {
     sans-serif;
   color: var(--fg);
   background: var(--bg);
-  transition:
-    background 0.2s,
-    color 0.2s;
 }
 * {
   box-sizing: border-box;
@@ -211,7 +195,7 @@ h3 {
   color: var(--bad);
 }
 .warn {
-  color: var(--warn);
+  color: var(--warn-text);
 }
 .flash {
   background: var(--flash);
@@ -273,7 +257,7 @@ button.ghost {
 }
 input,
 select {
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: 10px;
   padding: 8px 12px;
   min-height: 38px;
@@ -293,7 +277,7 @@ textarea {
     Menlo,
     Consolas,
     monospace;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: 10px;
   padding: 12px 14px;
   background: var(--panel);
@@ -443,6 +427,9 @@ table {
   min-width: 76px;
   font-weight: 600;
 }
+.grid thead th.sticky {
+  z-index: 2;
+}
 .grid tr.tags td {
   font-size: 12px;
   color: var(--accent-text);
@@ -462,12 +449,12 @@ table {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 .grid td.fixed {
-  background: var(--fixed);
+  background: var(--recessed);
   color: var(--muted);
 }
 .grid td.changed {
   background: var(--changed);
-  box-shadow: inset 3px 0 0 var(--changed-line);
+  box-shadow: inset 3px 0 0 var(--warn);
 }
 .grid td.na {
   background: repeating-linear-gradient(
@@ -498,7 +485,7 @@ table {
   font-weight: 600;
 }
 .report ul.rules > li.warn summary {
-  color: var(--warn);
+  color: var(--warn-text);
 }
 .report summary {
   cursor: pointer;

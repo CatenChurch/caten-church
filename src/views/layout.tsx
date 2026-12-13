@@ -108,171 +108,175 @@ export function Page(props: PageProps) {
   const description = props.description ?? s.siteDescription;
   const year = new Date().getFullYear();
 
+  // DOCTYPE 不能省：少了它瀏覽器會用相容模式（quirks mode）排版，表格不會正常繼承文字顏色和行高。
   return (
-    <html lang="zh-Hant">
-      <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>{fullTitle}</title>
-        <meta name="description" content={description} />
-        <meta name="theme-color" content="#9c3d2e" />
-        <meta property="og:type" content="website" />
-        <meta property="og:site_name" content={s.siteName} />
-        <meta property="og:title" content={props.title ?? s.siteName} />
-        <meta property="og:description" content={description} />
-        <meta property="og:image" content={s.shareImageUrl} />
-        <link rel="icon" type="image/png" href={s.faviconUrl} />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
-        <link rel="stylesheet" href={FONTS} />
-        <link rel="stylesheet" href={`${BOOTSTRAP}/css/bootstrap.min.css`} />
-        <link rel="stylesheet" href={ICONS} />
-        <link rel="stylesheet" href="/app.css" />
-        <script defer src={`${BOOTSTRAP}/js/bootstrap.bundle.min.js`}></script>
-        <Analytics id={s.gaMeasurementId} />
-      </head>
-      <body>
-        <a class="skip-link" href="#main">
-          跳到主要內容
-        </a>
-        <header class="site-header">
-          <nav class="navbar navbar-expand-lg container">
-            <a class="site-brand" href="/">
-              <img src={s.logoUrl} width="36" height="36" alt="" />
-              <span>{s.siteName}</span>
-            </a>
-            <button
-              class="navbar-toggler"
-              type="button"
-              data-bs-toggle="collapse"
-              data-bs-target="#site-nav"
-              aria-controls="site-nav"
-              aria-expanded="false"
-              aria-label="切換選單"
-            >
-              <i class="bi bi-list"></i>
-            </button>
-            <div class="collapse navbar-collapse" id="site-nav">
-              <ul class="navbar-nav ms-auto site-nav">
-                {NAV.map((item) => (
-                  <li class="nav-item">
-                    <a
-                      class={`nav-link${props.active === item.key ? ' active' : ''}`}
-                      href={item.href}
-                      aria-current={props.active === item.key ? 'page' : undefined}
-                    >
-                      {item.label}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-              <div class="site-account-slot">
-                <AccountNav view={props.view} active={props.active === 'account'} />
-              </div>
-            </div>
-          </nav>
-        </header>
-
-        {props.hero ?? (
-          <section class="page-header">
-            <div class="container">
-              {props.breadcrumb && props.breadcrumb.length > 0 && (
-                <nav aria-label="麵包屑">
-                  <ol class="breadcrumb">
-                    <li class="breadcrumb-item">
-                      <a href="/">首頁</a>
-                    </li>
-                    {props.breadcrumb.map((crumb, i) =>
-                      i === props.breadcrumb!.length - 1 ? (
-                        <li class="breadcrumb-item active" aria-current="page">
-                          {crumb.label}
-                        </li>
-                      ) : (
-                        <li class="breadcrumb-item">
-                          <a href={crumb.href}>{crumb.label}</a>
-                        </li>
-                      ),
-                    )}
-                  </ol>
-                </nav>
-              )}
-              <h1>{props.heading}</h1>
-              {props.lead && <div class="page-lead">{props.lead}</div>}
-            </div>
-          </section>
-        )}
-
-        <main id="main" class={`site-main${props.hero ? ' is-home' : ''}`}>
-          {props.view.flash && (
-            <div class="container">
-              <div
-                class={`alert ${props.view.flash.type === 'alert' ? 'alert-danger' : 'alert-success'} site-flash`}
-                role="alert"
+    <>
+      {raw('<!DOCTYPE html>')}
+      <html lang="zh-Hant">
+        <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1" />
+          <title>{fullTitle}</title>
+          <meta name="description" content={description} />
+          <meta name="theme-color" content="#9c3d2e" />
+          <meta property="og:type" content="website" />
+          <meta property="og:site_name" content={s.siteName} />
+          <meta property="og:title" content={props.title ?? s.siteName} />
+          <meta property="og:description" content={description} />
+          <meta property="og:image" content={s.shareImageUrl} />
+          <link rel="icon" type="image/png" href={s.faviconUrl} />
+          <link rel="preconnect" href="https://fonts.googleapis.com" />
+          <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+          <link rel="stylesheet" href={FONTS} />
+          <link rel="stylesheet" href={`${BOOTSTRAP}/css/bootstrap.min.css`} />
+          <link rel="stylesheet" href={ICONS} />
+          <link rel="stylesheet" href="/app.css" />
+          <script defer src={`${BOOTSTRAP}/js/bootstrap.bundle.min.js`}></script>
+          <Analytics id={s.gaMeasurementId} />
+        </head>
+        <body>
+          <a class="skip-link" href="#main">
+            跳到主要內容
+          </a>
+          <header class="site-header">
+            <nav class="navbar navbar-expand-lg container">
+              <a class="site-brand" href="/">
+                <img src={s.logoUrl} width="36" height="36" alt="" />
+                <span>{s.siteName}</span>
+              </a>
+              <button
+                class="navbar-toggler"
+                type="button"
+                data-bs-toggle="collapse"
+                data-bs-target="#site-nav"
+                aria-controls="site-nav"
+                aria-expanded="false"
+                aria-label="切換選單"
               >
-                <i
-                  class={`bi ${props.view.flash.type === 'alert' ? 'bi-exclamation-circle' : 'bi-check-circle'} me-2`}
-                ></i>
-                {props.view.flash.message}
-              </div>
-            </div>
-          )}
-          {props.children}
-        </main>
-
-        <footer class="site-footer">
-          <div class="container">
-            <div class="row g-4">
-              <div class="col-12 col-lg-5">
-                <div class="footer-brand">
-                  <img
-                    src={s.logoUrl === DEFAULT_SETTINGS.logoUrl ? '/brand-light.png' : s.logoUrl}
-                    class={s.logoUrl === DEFAULT_SETTINGS.logoUrl ? undefined : 'is-custom-logo'}
-                    width="44"
-                    height="44"
-                    alt=""
-                  />
-                  <span>{s.siteName}</span>
-                </div>
-                <p class="footer-muted">{s.legalName}</p>
-                <div class="footer-social">
-                  {socialLinks(s).map((link) => (
-                    <a href={link.url} aria-label={link.name}>
-                      <i class={`bi bi-${link.icon}`}></i>
-                    </a>
+                <i class="bi bi-list"></i>
+              </button>
+              <div class="collapse navbar-collapse" id="site-nav">
+                <ul class="navbar-nav ms-auto site-nav">
+                  {NAV.map((item) => (
+                    <li class="nav-item">
+                      <a
+                        class={`nav-link${props.active === item.key ? ' active' : ''}`}
+                        href={item.href}
+                        aria-current={props.active === item.key ? 'page' : undefined}
+                      >
+                        {item.label}
+                      </a>
+                    </li>
                   ))}
+                </ul>
+                <div class="site-account-slot">
+                  <AccountNav view={props.view} active={props.active === 'account'} />
                 </div>
               </div>
-              <div class="col-12 col-sm-6 col-lg-4">
-                <h2 class="footer-heading">聚會時間</h2>
-                <ul class="footer-list">
-                  <li>主日崇拜　{s.sundayService}</li>
-                  <li>青少年團契　{s.youthFellowship}</li>
-                  <li>辦公時間　{s.officeHours}</li>
-                </ul>
+            </nav>
+          </header>
+
+          {props.hero ?? (
+            <section class="page-header">
+              <div class="container">
+                {props.breadcrumb && props.breadcrumb.length > 0 && (
+                  <nav aria-label="麵包屑">
+                    <ol class="breadcrumb">
+                      <li class="breadcrumb-item">
+                        <a href="/">首頁</a>
+                      </li>
+                      {props.breadcrumb.map((crumb, i) =>
+                        i === props.breadcrumb!.length - 1 ? (
+                          <li class="breadcrumb-item active" aria-current="page">
+                            {crumb.label}
+                          </li>
+                        ) : (
+                          <li class="breadcrumb-item">
+                            <a href={crumb.href}>{crumb.label}</a>
+                          </li>
+                        ),
+                      )}
+                    </ol>
+                  </nav>
+                )}
+                <h1>{props.heading}</h1>
+                {props.lead && <div class="page-lead">{props.lead}</div>}
               </div>
-              <div class="col-12 col-sm-6 col-lg-3">
-                <h2 class="footer-heading">聯絡我們</h2>
-                <ul class="footer-list">
-                  <li>
-                    <a href={`tel:${s.phone}`}>{s.phone}</a>
-                  </li>
-                  <li>
-                    <a href={`mailto:${s.email}`}>{s.email}</a>
-                  </li>
-                  <li>{s.address}</li>
-                </ul>
+            </section>
+          )}
+
+          <main id="main" class={`site-main${props.hero ? ' is-home' : ''}`}>
+            {props.view.flash && (
+              <div class="container">
+                <div
+                  class={`alert ${props.view.flash.type === 'alert' ? 'alert-danger' : 'alert-success'} site-flash`}
+                  role="alert"
+                >
+                  <i
+                    class={`bi ${props.view.flash.type === 'alert' ? 'bi-exclamation-circle' : 'bi-check-circle'} me-2`}
+                  ></i>
+                  {props.view.flash.message}
+                </div>
+              </div>
+            )}
+            {props.children}
+          </main>
+
+          <footer class="site-footer">
+            <div class="container">
+              <div class="row g-4">
+                <div class="col-12 col-lg-5">
+                  <div class="footer-brand">
+                    <img
+                      src={s.logoUrl === DEFAULT_SETTINGS.logoUrl ? '/brand-light.png' : s.logoUrl}
+                      class={s.logoUrl === DEFAULT_SETTINGS.logoUrl ? undefined : 'is-custom-logo'}
+                      width="44"
+                      height="44"
+                      alt=""
+                    />
+                    <span>{s.siteName}</span>
+                  </div>
+                  <p class="footer-muted">{s.legalName}</p>
+                  <div class="footer-social">
+                    {socialLinks(s).map((link) => (
+                      <a href={link.url} aria-label={link.name}>
+                        <i class={`bi bi-${link.icon}`}></i>
+                      </a>
+                    ))}
+                  </div>
+                </div>
+                <div class="col-12 col-sm-6 col-lg-4">
+                  <h2 class="footer-heading">聚會時間</h2>
+                  <ul class="footer-list">
+                    <li>主日崇拜　{s.sundayService}</li>
+                    <li>青少年團契　{s.youthFellowship}</li>
+                    <li>辦公時間　{s.officeHours}</li>
+                  </ul>
+                </div>
+                <div class="col-12 col-sm-6 col-lg-3">
+                  <h2 class="footer-heading">聯絡我們</h2>
+                  <ul class="footer-list">
+                    <li>
+                      <a href={`tel:${s.phone}`}>{s.phone}</a>
+                    </li>
+                    <li>
+                      <a href={`mailto:${s.email}`}>{s.email}</a>
+                    </li>
+                    <li>{s.address}</li>
+                  </ul>
+                </div>
+              </div>
+              <div class="footer-bottom">
+                <span>
+                  © 2014 – {year} {s.siteName}
+                </span>
+                <a href="/term">隱私條款</a>
               </div>
             </div>
-            <div class="footer-bottom">
-              <span>
-                © 2014 – {year} {s.siteName}
-              </span>
-              <a href="/term">隱私條款</a>
-            </div>
-          </div>
-        </footer>
-      </body>
-    </html>
+          </footer>
+        </body>
+      </html>
+    </>
   );
 }
 
