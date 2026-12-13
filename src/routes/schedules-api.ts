@@ -17,14 +17,7 @@ import {
   type ScheduleRole,
 } from '../data/schedules';
 import { listChanges } from '../data/schedule-changes';
-import {
-  createYear,
-  ensureNormalized,
-  getYearRow,
-  listYears,
-  readForm,
-  saveForm,
-} from '../data/schedule-config';
+import { createYear, getYearRow, listYears, loadYear, saveForm } from '../data/schedule-config';
 import { readCells, replaceFixed, saveFixed, writeCells } from '../data/schedule-sheet';
 import { label, loadYaml } from '../schedule/config';
 import {
@@ -32,7 +25,6 @@ import {
   type FormConfig,
   SCHEDULER_SECTIONS,
   SECTIONS,
-  checkDuplicates,
   type Section,
   coerceFixed,
   coerceSection,
@@ -71,11 +63,20 @@ function parseYear(raw: string): number {
   return y;
 }
 
-function validateYaml(text: string, year: number) {
+/** 讀匯入或建立年度用的整份 YAML：設定和指定格子。格式不對就回 400。 */
+function parseImport(text: string, year: number): { form: FormConfig; fixed: FixedRow[] } {
+  if (typeof text !== 'string') throw new ApiError(400, '缺少設定檔內容');
   try {
     const cfg = loadYaml(text);
     if (cfg.year !== year) throw new Error(`設定檔的 year 是 ${cfg.year}，不是 ${year}`);
-    return cfg;
+    const form = { ...fromYaml(text), year };
+    validateForm(form);
+    const fixed = coerceFixed(
+      fixedFromYaml(text),
+      year,
+      form.roles.map((r) => r.name),
+    );
+    return { form, fixed };
   } catch (e) {
     throw new ApiError(400, `設定檔有問題：${(e as Error).message}`);
   }
@@ -100,25 +101,20 @@ const SECTION_NAME: Record<Section, string> = {
 
 /** 讀一年的設定（資料表格式）；舊的年度第一次讀時先把 YAML 拆進資料表。 */
 async function loadForm(c: AppContext, year: number) {
-  let y = await getYearRow(c.env.DB, year);
+  const y = await loadYear(c.env.DB, year);
   if (!y) throw new ApiError(404, `沒有 ${year} 年的資料`);
-  if (!y.normalizedAt) {
-    await ensureNormalized(c.env.DB, y);
-    y = (await getYearRow(c.env.DB, year))!;
-  }
-  return { row: y, form: y.normalizedAt ? await readForm(c.env.DB, year) : null };
+  return y;
 }
 
 async function saveOrConflict(
   c: AppContext,
   form: FormConfig,
-  yaml: string,
   who: string,
   version: number,
   summary: string,
-  also?: Parameters<typeof saveForm>[6],
+  also?: Parameters<typeof saveForm>[5],
 ) {
-  const ok = await saveForm(c.env.DB, form, yaml, who, version, summary, also);
+  const ok = await saveForm(c.env.DB, form, who, version, summary, also);
   if (!ok) throw new ApiError(409, '設定在你編輯的時候被別人改過了，請重新載入再改');
   return version + 1;
 }
@@ -170,20 +166,8 @@ schedulesApi.post('/years', async (c) => {
   const b = await readJson<{ year: number; yaml: string }>(c);
   const year = parseYear(String(b.year));
   if (typeof b.yaml !== 'string') throw new ApiError(400, '缺少設定檔內容');
-  validateYaml(b.yaml, year);
-  try {
-    const form = fromYaml(b.yaml);
-    checkDuplicates(form);
-    coerceFixed(
-      fixedFromYaml(b.yaml),
-      year,
-      form.roles.map((r) => r.name),
-    );
-  } catch (e) {
-    throw new ApiError(400, `設定檔有問題：${(e as Error).message}`);
-  }
-
-  if (!(await createYear(c.env.DB, year, b.yaml, actor.email)))
+  const { form, fixed } = parseImport(b.yaml, year);
+  if (!(await createYear(c.env.DB, form, fixed, actor.email)))
     throw new ApiError(409, `${year} 年已經有了`);
   return c.json({ ok: true }, 201);
 });
@@ -222,27 +206,11 @@ schedulesApi.put('/years/:year/config', async (c) => {
   const year = parseYear(c.req.param('year'));
   const b = await readJson<{ yaml: string; version: number; summary?: string }>(c);
   if (typeof b.yaml !== 'string') throw new ApiError(400, '缺少設定檔內容');
-  validateYaml(b.yaml, year);
-  let form: FormConfig;
-  let fixed: FixedRow[];
-  let yaml: string;
-  try {
-    form = { ...fromYaml(b.yaml), year };
-    checkDuplicates(form);
-    fixed = coerceFixed(
-      fixedFromYaml(b.yaml),
-      year,
-      form.roles.map((r) => r.name),
-    );
-    yaml = validateForm(form);
-  } catch (e) {
-    throw new ApiError(400, `設定檔有問題：${(e as Error).message}`);
-  }
+  const { form, fixed } = parseImport(b.yaml, year);
   await loadForm(c, year); // 404 if missing
   const version = await saveOrConflict(
     c,
     form,
-    yaml,
     actor.email,
     Number(b.version),
     b.summary?.slice(0, 200) || '匯入整份設定檔',
@@ -266,17 +234,15 @@ schedulesApi.put('/years/:year/config/:section', async (c) => {
   const { form } = await loadForm(c, year);
   if (!form) throw new ApiError(409, '這一年的設定檔讀不懂，請管理員先到「進階」修好');
   let next: FormConfig;
-  let yaml: string;
   try {
     next = { ...form, [section]: coerceSection(section, b.items, year) };
-    yaml = validateForm(next);
+    validateForm(next);
   } catch (e) {
     throw new ApiError(400, `${SECTION_NAME[section]}有問題：${(e as Error).message}`);
   }
   const version = await saveOrConflict(
     c,
     next,
-    yaml,
     actor.email,
     Number(b.version),
     b.summary?.slice(0, 200) || `修改${SECTION_NAME[section]}`,
@@ -313,14 +279,8 @@ schedulesApi.post('/years/:year/rules', async (c) => {
         },
       ],
     };
-    const ok = await saveForm(
-      c.env.DB,
-      next,
-      validateForm(next),
-      actor.email,
-      row.version,
-      `提出規則 ${id}：${text}`,
-    );
+    validateForm(next);
+    const ok = await saveForm(c.env.DB, next, actor.email, row.version, `提出規則 ${id}：${text}`);
     if (ok) return c.json({ ok: true, id, version: row.version + 1 }, 201);
   }
   throw new ApiError(409, '設定一直被別人同時修改，請稍後再試');
@@ -329,8 +289,7 @@ schedulesApi.post('/years/:year/rules', async (c) => {
 schedulesApi.patch('/years/:year/cells', async (c) => {
   const actor = await requireActor(c);
   const year = parseYear(c.req.param('year'));
-  const y = await getYearRow(c.env.DB, year);
-  if (!y) throw new ApiError(404, `沒有 ${year} 年的資料`);
+  const { form } = await loadForm(c, year);
 
   const b = await readJson<{
     changes: Array<{ date: string; role: string; names: string[]; expect: string[] }>;
@@ -343,13 +302,8 @@ schedulesApi.patch('/years/:year/cells', async (c) => {
   }
   if (b.changes.length > 2000) throw new ApiError(400, '一次改太多格了');
 
-  // Validate role names against the year's YAML config when parseable.
-  let knownRoles: Set<string> | null = null;
-  try {
-    knownRoles = new Set(loadYaml(y.configYaml).roles.keys());
-  } catch {
-    knownRoles = null;
-  }
+  // 設定讀得懂時，崗位要是設定裡有的
+  const knownRoles = form ? new Set(form.roles.map((r) => r.name)) : null;
 
   for (const ch of b.changes) {
     if (

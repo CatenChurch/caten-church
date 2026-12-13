@@ -1,13 +1,13 @@
 // 網站上的服事表：每一格（某次聚會 × 某崗位）只存一份，在 schedule_cells。
 // 指定格子＝鎖住的格子（locked）：人手決定、排班不會動，只能在「設定 → 指定格子」改。
 //
-// 排班核心（照 plugin 移植）的輸入是兩樣：設定檔的 `fixed` 和一張「表」。網站一律從格子組出這兩樣，
-// 所以 fixed 和表永遠一致，各處（工作台、檢查、公開頁、我的服事）都不必再判斷誰優先。
+// 排班核心（照 plugin 移植）的輸入是兩樣：設定（含 `fixed`）和一張「表」。網站一律從資料表的設定
+// 和格子組出這兩樣，所以 fixed 和表永遠一致，各處（工作台、檢查、公開頁、我的服事）都不必再判斷誰優先。
 // 前端和後端共用這支檔案，所以不能用到 Node 或 Workers 才有的東西。
 import type { Table } from './cells';
-import { type DateStr, cellKey } from './config';
-import type { FixedRow } from './normalize';
-import { type Prepared, prepare } from './pipeline';
+import { type DateStr, buildServices, cellKey, fromDict } from './config';
+import { type FixedRow, type FormConfig, toRaw } from './normalize';
+import type { Prepared } from './pipeline';
 
 export interface SheetCell {
   date: DateStr;
@@ -29,13 +29,8 @@ export function fixedOf(cells: readonly SheetCell[]): FixedRow[] {
     .sort((a, b) => a.date.localeCompare(b.date) || a.role.localeCompare(b.role));
 }
 
-/**
- * 讀設定檔，並把設定檔的 fixed 換成服事表上的指定格子。
- * 資料庫裡舊的 YAML 可能還留著 `fixed:`，一律以格子為準。
- */
-export function prepareSheet(yamlText: string, cells: readonly SheetCell[]): Prepared {
-  const p = prepare(yamlText);
-  const fixed = new Map<string, string[]>();
-  for (const c of cells) if (c.locked) fixed.set(cellKey(c.date, c.role), c.names);
-  return { ...p, cfg: { ...p.cfg, fixed } };
+/** 從表單格式的設定和服事表的格子，組出排班、檢查、公開頁要用的設定與聚會。 */
+export function prepareForm(form: FormConfig, cells: readonly SheetCell[]): Prepared {
+  const cfg = fromDict(toRaw(form, fixedOf(cells)));
+  return { cfg, services: buildServices(cfg) };
 }

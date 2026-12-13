@@ -1,5 +1,6 @@
 // 讀寫一年的排班設定（表單格式 ↔ schedule_* 資料表）。
-// 規則：資料表是設定的正本；每次存檔同時重新產生 schedule_years.config_yaml，給排班、檢查和公開頁讀。
+// 規則：資料表是設定唯一的正本。YAML 只是匯出入的格式，不存。
+// schedule_years.config_yaml 只有建立資料表之前的舊年度才有，第一次讀時拆進資料表後清成空字串。
 // 指定格子不在這裡，在服事表的格子裡（見 schedule-sheet.ts）。
 import { asc, desc, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
@@ -15,6 +16,7 @@ import {
   scheduleYears,
 } from '../db/schema';
 import {
+  type FixedRow,
   type FormConfig,
   type RuleStatus,
   checkDuplicates,
@@ -212,7 +214,7 @@ function replaceRows(d1: D1Database, f: FormConfig, guard: Guard) {
 }
 
 /**
- * 存一年的設定：版本相符才寫入（`expectVersion`），寫入 YAML 和全部資料表，版本加一，
+ * 存一年的設定：版本相符才寫入（`expectVersion`），寫入全部資料表，版本加一，
  * 並在修改紀錄（schedule_changes）記一筆 `summary`。
  * 修改紀錄也加上同一個 `guard`，版本不符時跟資料表一樣不會寫進去。
  * `also` 是要跟著設定一起寫、一起受版本保護的句子（例如整份匯入時的指定格子）。
@@ -221,7 +223,6 @@ function replaceRows(d1: D1Database, f: FormConfig, guard: Guard) {
 export async function saveForm(
   d1: D1Database,
   f: FormConfig,
-  yaml: string,
   who: string,
   expectVersion: number,
   summary: string,
@@ -235,9 +236,9 @@ export async function saveForm(
   const results = await d1.batch([
     d1
       .prepare(
-        'UPDATE schedule_years SET config_yaml = ?, version = version + 1, updated_at = ?, updated_by = ?, normalized_at = ? WHERE year = ? AND version = ?',
+        "UPDATE schedule_years SET config_yaml = '', version = version + 1, updated_at = ?, updated_by = ?, normalized_at = ? WHERE year = ? AND version = ?",
       )
-      .bind(yaml, nowIso, who, nowIso, f.year, expectVersion),
+      .bind(nowIso, who, nowIso, f.year, expectVersion),
     ...replaceRows(d1, f, guard),
     ...also(guard),
     logChange(d1, { year: f.year, who, action: 'config', summary }, guard),
@@ -246,8 +247,8 @@ export async function saveForm(
 }
 
 /**
- * 建立資料表之前就有的年度（或剛用 YAML 建立的年度）：第一次讀的時候把 YAML 拆進資料表
- * （不改版本、不改 YAML），YAML 裡的 `fixed:` 寫成服事表上的指定格子。
+ * 建立資料表之前就有的年度：第一次讀的時候把 YAML 拆進資料表（不改版本），
+ * YAML 裡的 `fixed:` 寫成服事表上的指定格子，拆好就把 config_yaml 清成空字串。
  * YAML 讀不懂就先不拆，讓管理員在「進階」修好。
  */
 export async function ensureNormalized(
@@ -276,7 +277,7 @@ export async function ensureNormalized(
     await d1.batch([
       d1
         .prepare(
-          'UPDATE schedule_years SET normalized_at = ? WHERE year = ? AND version = ? AND normalized_at IS NULL',
+          "UPDATE schedule_years SET normalized_at = ?, config_yaml = '' WHERE year = ? AND version = ? AND normalized_at IS NULL",
         )
         .bind(nowIso, year.year, year.version),
       ...replaceRows(d1, f, guard),
@@ -290,19 +291,46 @@ export async function ensureNormalized(
 }
 
 /**
- * 建立新的一年：存 YAML、記修改紀錄，再把 YAML 拆進資料表（含指定格子）。
+ * 建立新的一年：設定直接寫進資料表，指定格子寫成服事表上鎖住的格子，並記修改紀錄。
  * 這一年已經有了就回傳 false，什麼都不寫。
  */
-export async function createYear(d1: D1Database, year: number, yaml: string, who: string) {
-  if (await getYearRow(d1, year)) return false;
-  await d1.batch([
+export async function createYear(
+  d1: D1Database,
+  f: FormConfig,
+  fixed: FixedRow[],
+  who: string,
+): Promise<boolean> {
+  if (await getYearRow(d1, f.year)) return false;
+  const nowIso = new Date().toISOString();
+  const guard = {
+    sql: 'EXISTS (SELECT 1 FROM schedule_years WHERE year = ? AND normalized_at = ?)',
+    args: [f.year, nowIso],
+  };
+  const res = await d1.batch([
     d1
-      .prepare('INSERT INTO schedule_years (year, config_yaml, updated_by) VALUES (?, ?, ?)')
-      .bind(year, yaml, who),
-    logChange(d1, { year, who, action: 'config', summary: `建立 ${year} 年` }),
+      .prepare(
+        "INSERT INTO schedule_years (year, config_yaml, updated_at, updated_by, normalized_at) VALUES (?, '', ?, ?, ?) ON CONFLICT (year) DO NOTHING",
+      )
+      .bind(f.year, nowIso, who, nowIso),
+    ...replaceRows(d1, f, guard),
+    ...replaceFixed(d1, f.year, fixed, who, guard),
+    logChange(d1, { year: f.year, who, action: 'config', summary: `建立 ${f.year} 年` }, guard),
   ]);
-  await ensureNormalized(d1, { year, configYaml: yaml, version: 1, normalizedAt: null });
-  return true;
+  return Boolean(res[0]?.meta.changes);
+}
+
+/**
+ * 讀一年的設定（表單格式）；舊年度第一次讀時先把 YAML 拆進資料表。
+ * 沒有這一年回傳 null；YAML 讀不懂（還沒拆）時 form 是 null。
+ */
+export async function loadYear(d1: D1Database, year: number) {
+  let row = await getYearRow(d1, year);
+  if (!row) return null;
+  if (!row.normalizedAt) {
+    await ensureNormalized(d1, row);
+    row = (await getYearRow(d1, year))!;
+  }
+  return { row, form: row.normalizedAt ? await readForm(d1, year) : null };
 }
 
 export async function getYearRow(d1: D1Database, year: number) {

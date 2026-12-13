@@ -16,7 +16,10 @@ import {
   serviceQuarter,
   type Service,
 } from '../schedule/config';
-import { prepare, type Prepared } from '../schedule/pipeline';
+import type { Prepared } from '../schedule/pipeline';
+import { prepareForm } from '../schedule/sheet';
+import { loadYear } from './schedule-config';
+import { readCells } from './schedule-sheet';
 import { logChange } from './schedule-changes';
 
 export type ScheduleRole = 'admin' | 'scheduler';
@@ -249,41 +252,15 @@ export async function loadPublicYear(
   years: number[],
   year: number,
 ): Promise<PublicScheduleData | null> {
-  const db = drizzle(d1);
-  const [yearRow] = await db
-    .select({
-      year: scheduleYears.year,
-      configYaml: scheduleYears.configYaml,
-      updatedAt: scheduleYears.updatedAt,
-    })
-    .from(scheduleYears)
-    .where(eq(scheduleYears.year, year))
-    .limit(1);
-  if (!yearRow) return null;
-
-  const cellRows = await db
-    .select({
-      date: scheduleCells.date,
-      role: scheduleCells.role,
-      names: scheduleCells.names,
-    })
-    .from(scheduleCells)
-    .where(eq(scheduleCells.year, year))
-    .orderBy(asc(scheduleCells.date), asc(scheduleCells.role));
-
-  const cellMap = new Map<string, string[]>();
-  for (const r of cellRows) {
-    try {
-      const parsed = JSON.parse(r.names);
-      if (Array.isArray(parsed)) cellMap.set(cellKey(r.date, r.role), parsed.map(String));
-    } catch {
-      // Ignore malformed JSON rows rather than breaking the public page.
-    }
-  }
+  const loaded = await loadYear(d1, year);
+  if (!loaded) return null;
+  const yearRow = loaded.row;
+  const stored = await readCells(d1, year);
+  const cellMap = new Map(stored.map((c) => [cellKey(c.date, c.role), c.names]));
 
   let prepared: Prepared | null = null;
   try {
-    prepared = prepare(yearRow.configYaml);
+    prepared = loaded.form ? prepareForm(loaded.form, stored) : null;
   } catch {
     prepared = null;
   }
@@ -313,11 +290,10 @@ export async function loadPublicYear(
   // Fallback if YAML cannot be parsed: derive roles and dates directly from stored cells.
   const rolesSet = new Set<string>();
   const byDate = new Map<string, Record<string, string[]>>();
-  for (const r of cellRows) {
+  for (const r of stored) {
     rolesSet.add(r.role);
     const entry = byDate.get(r.date) ?? {};
-    const names = cellMap.get(cellKey(r.date, r.role));
-    if (names?.length) entry[r.role] = names;
+    if (r.names.length) entry[r.role] = r.names;
     byDate.set(r.date, entry);
   }
   const services = [...byDate.entries()].map(([date, cells]) => {
