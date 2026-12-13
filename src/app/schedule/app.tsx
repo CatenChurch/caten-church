@@ -4,8 +4,7 @@ import { render, useEffect, useMemo, useState } from 'hono/jsx/dom';
 import type { CalendarStatus, Me, YearData, YearSummary } from '../../schedule/api-types';
 import type { Table } from '../../schedule/cells';
 import { cellKey } from '../../schedule/config';
-import { toYaml } from '../../schedule/normalize';
-import { type Prepared, check, prepare } from '../../schedule/pipeline';
+import { type Prepared, check } from '../../schedule/pipeline';
 import { prepareForm } from '../../schedule/sheet';
 import {
   ApiContext,
@@ -239,8 +238,10 @@ function Workbench({ api, runSolve }: { api: ScheduleApi; runSolve?: SolveRunner
     let prep: Prepared | null = null;
     let prepError = '';
     try {
-      // 設定讀得懂就從表單格式組；讀不懂的舊資料用 YAML 讀，讓錯誤訊息顯示出來
-      prep = data.config ? prepareForm(data.config, data.cells) : prepare(data.yaml);
+      // 設定讀得懂就從表單格式（JSON）組；讀不懂的舊資料才按需載入 YAML 解析器，讓錯誤訊息顯示出來
+      prep = data.config
+        ? prepareForm(data.config, data.cells)
+        : (await import('../../schedule/yaml')).prepare(data.yaml);
       setSolveForm((cur) => cur ?? (prep ? defaultSolveForm(prep) : null));
     } catch (e) {
       prepError = errorMessage(e);
@@ -315,7 +316,8 @@ function Workbench({ api, runSolve }: { api: ScheduleApi; runSolve?: SolveRunner
     loaded?.data.yaml && year
       ? {
           year,
-          yaml: loaded.data.config ? toYaml(loaded.data.config) : loaded.data.yaml,
+          config: loaded.data.config,
+          yaml: loaded.data.yaml,
         }
       : null;
 

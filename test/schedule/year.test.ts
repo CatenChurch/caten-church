@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadYaml } from '../../src/schedule/config';
+import { loadYaml } from '../../src/schedule/yaml';
 import { yamlForYear } from '../../src/app/schedule/year';
 
 const YAML = `year: 2027

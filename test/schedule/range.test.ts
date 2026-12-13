@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { cellKey } from '../../src/schedule/config';
 import type { Table } from '../../src/schedule/cells';
-import { prepare, prepareSolve, quarterRange } from '../../src/schedule/pipeline';
+import { prepareSolve, quarterRange } from '../../src/schedule/pipeline';
+import { prepare } from '../../src/schedule/yaml';
 
 const YAML = `year: 2027
 roles:

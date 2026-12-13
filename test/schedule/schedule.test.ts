@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, test } from 'vitest';
 import loadHighs from 'highs';
 import * as C from '../../src/schedule/config';
+import { loadYaml } from '../../src/schedule/yaml';
 import {
   type Assignment,
   type Table,
@@ -292,7 +293,7 @@ describe('排班', () => {
   });
 
   test('範例設定第一季沒有 ❌', () => {
-    const cfg = C.loadYaml(
+    const cfg = loadYaml(
       readFileSync(new URL('../../examples/範例設定.yaml', import.meta.url), 'utf8'),
     );
     cfg.rules = cfg.rules.filter((r) => r.id !== '司會2b'); // 只排第一季，「一年至少一次司會」不適用

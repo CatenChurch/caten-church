@@ -21,10 +21,9 @@ import {
   type RuleStatus,
   checkDuplicates,
   coerceFixed,
-  fixedFromYaml,
-  fromYaml,
   sortForm,
 } from '../schedule/normalize';
+import { fixedFromYaml, fromYaml } from '../schedule/yaml';
 import { type Guard, logChange } from './schedule-changes';
 import { replaceFixed } from './schedule-sheet';
 

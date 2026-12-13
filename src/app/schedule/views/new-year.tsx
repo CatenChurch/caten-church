@@ -1,6 +1,7 @@
 /** @jsxImportSource hono/jsx/dom */
 // 「＋ 新年度」頁：建立新年度設定，可從目前年度複製 YAML 並替換年份。
 import { useState } from 'hono/jsx/dom';
+import type { FormConfig } from '../../../schedule/normalize';
 import { useApi, useRunAction } from '../api';
 import { yamlForYear } from '../year';
 
@@ -8,7 +9,7 @@ interface Props {
   isAdmin: boolean;
   existingYears: number[];
   /** 若目前有載入年度，可一鍵複製其 YAML（不含指定格子） */
-  copyFrom: { year: number; yaml: string } | null;
+  copyFrom: { year: number; config: FormConfig | null; yaml: string } | null;
 }
 
 /** 建立年度時預設的年份：明年；明年已經有了就用今年（例如年底補排今年的年末禱告會）；都有了就接在最後一年後面。 */
@@ -71,7 +72,14 @@ export function NewYear({ isAdmin, existingYears, copyFrom }: Props) {
             {copyFrom ? (
               <button
                 type="button"
-                onClick={() => setYaml(yamlForYear(copyFrom.yaml, Number(year)))}
+                onClick={() =>
+                  void run(async () => {
+                    const base = copyFrom.config
+                      ? (await import('../../../schedule/yaml')).toYaml(copyFrom.config)
+                      : copyFrom.yaml;
+                    setYaml(yamlForYear(base, Number(year)));
+                  })
+                }
               >
                 複製 {copyFrom.year} 年的設定
               </button>

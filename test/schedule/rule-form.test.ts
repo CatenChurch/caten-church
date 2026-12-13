@@ -2,8 +2,8 @@
 // 而且只經過表單的讀寫不會改變排班結果。
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { fromYaml, toYaml } from '../../src/schedule/normalize';
-import { loadYaml, RULE_TYPES } from '../../src/schedule/config';
+import { RULE_TYPES } from '../../src/schedule/config';
+import { fromYaml, loadYaml, toYaml } from '../../src/schedule/yaml';
 import {
   RULE_FORMS,
   changeType,

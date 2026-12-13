@@ -20,7 +20,7 @@ import {
 import { listChanges } from '../data/schedule-changes';
 import { createYear, getYearRow, listYears, loadYear, saveForm } from '../data/schedule-config';
 import { readCells, replaceFixed, saveFixed, writeCells } from '../data/schedule-sheet';
-import { label, loadYaml } from '../schedule/config';
+import { label } from '../schedule/config';
 import {
   type FixedRow,
   type FormConfig,
@@ -29,12 +29,10 @@ import {
   type Section,
   coerceFixed,
   coerceSection,
-  fixedFromYaml,
-  fromYaml,
   nextProposalId,
-  toYaml,
   validateForm,
 } from '../schedule/normalize';
+import { fixedFromYaml, fromYaml, loadYaml, toYaml } from '../schedule/yaml';
 import {
   CreateYearBodySchema,
   ImportConfigBodySchema,
