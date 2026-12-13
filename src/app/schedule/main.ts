@@ -8,6 +8,7 @@ import { fmtTime } from './time';
 import { yamlForYear } from './year';
 import { ApiError, api } from './api';
 import { mountMembers } from './views/members';
+import { mountRuleParams } from './views/rule-params';
 import { ask, tell } from './dialog';
 import {
   type EventRow,
@@ -1228,7 +1229,17 @@ function viewCheck() {
 
 // ---------- 設定（表單） ----------
 // 每一區各自一份草稿：改欄位不重畫整頁，新增／刪除列只重畫這一區，按「儲存」才送出。
-type FieldKind = 'text' | 'list' | 'date' | 'number' | 'check' | 'select' | 'textarea' | 'yaml';
+type FieldKind =
+  | 'text'
+  | 'list'
+  | 'date'
+  | 'number'
+  | 'check'
+  | 'select'
+  | 'textarea'
+  | 'yaml'
+  /** 規則的種類＋寫法（views/rule-params.tsx） */
+  | 'rule';
 interface Field<T> {
   key: keyof T & string;
   label: string;
@@ -1298,6 +1309,16 @@ function fieldInput<T>(row: T, f: Field<T>, editable: boolean, onBad: (msg: stri
   const set = (x: unknown) => ((row as Record<string, unknown>)[f.key] = x);
   const common = { 'aria-label': f.label, disabled: !editable || undefined };
   switch (f.kind) {
+    case 'rule': {
+      const el = h('div', { class: 'rule-host' });
+      mountRuleParams(el, {
+        row: row as unknown as RuleRow,
+        roles: (state.data!.config?.roles ?? []).map((r) => r.name),
+        editable,
+        onBad,
+      });
+      return el;
+    }
     case 'check':
       return h('input', {
         ...common,
@@ -1405,9 +1426,10 @@ function sectionEditor<T>(spec: SectionSpec<T>) {
               { class: 'cfg-row' },
               spec.fields.map((f) =>
                 h(
-                  'label',
+                  // 規則欄位裡有好幾個輸入框，不能包在 <label> 裡（點空白處會跳到第一個）
+                  f.kind === 'rule' ? 'div' : 'label',
                   { class: `cfg-field cfg-${f.kind}${f.wide ? ' wide' : ''}` },
-                  h('span', { class: 'cfg-label' }, f.label),
+                  f.kind === 'rule' ? null : h('span', { class: 'cfg-label' }, f.label),
                   fieldInput(row, f, editable, (m) => {
                     if (m) bad.set(i, m);
                     else bad.delete(i);
@@ -1544,7 +1566,7 @@ function proposeRule() {
     h(
       'p',
       { class: 'muted' },
-      '任何人都可以用中文提出。提出後會先列為「待處理」，不影響排班；管理員（或請 AI）把它寫成程式看得懂的寫法、改成「生效」後才會用在排班。',
+      '任何人都可以用中文提出。提出後會先列為「待處理」，不影響排班；管理員或排班者在「規則」選好種類、填好欄位、改成「生效」後才會用在排班。',
     ),
     ta,
     msg,
@@ -1646,18 +1668,6 @@ function advancedYaml() {
   );
 }
 
-const RULE_TYPE_NAME: Record<string, string> = {
-  note: '備註（不影響排班）',
-  when: 'when：某條件時一定要／不能排誰',
-  count: 'count：某人／群組的次數上下限',
-  pair_count: 'pair_count：兩人搭配的次數',
-  same_week_once: 'same_week_once：同一週不重複服事',
-  no_consecutive: 'no_consecutive：不連續兩週同崗位',
-  balance_role: 'balance_role：同崗位次數平均',
-  balance_person: 'balance_person：每人各季次數平均',
-  max_load: 'max_load：服事不集中在少數人',
-};
-
 function viewConfig() {
   const c = state.data!.config;
   const admin = state.me?.role === 'admin';
@@ -1688,7 +1698,7 @@ function viewConfig() {
     h(
       'p',
       { class: 'muted' },
-      '設定分成下面幾區，每區改完按該區的「儲存」。排班者可以改「不能服事」「行事曆」「指定格子」；其他區只有管理員可以改。',
+      '設定分成下面幾區，每區改完按該區的「儲存」。排班者可以改「不能服事」「行事曆」「指定格子」「規則」；其他區只有管理員可以改。',
     ),
     pending ? h('p', { class: 'flash' }, `有 ${pending} 條提出的規則待處理，見「規則」。`) : null,
     configSection<UnavailableRow>('unavailable', {
@@ -1755,9 +1765,8 @@ function viewConfig() {
     proposeRule(),
     configSection<RuleRow>('rules', {
       title: '規則',
-      intro: admin
-        ? '「中文說明」是給人看的；排班程式只看「種類」和「寫法」。待處理的規則請寫好寫法、把狀態改成「生效」再儲存。看不懂寫法可以把中文說明交給 AI 翻。'
-        : '排班會照「生效」的規則排。想新增規則，請用上面的「提出新規則」。',
+      intro:
+        '「中文說明」是給人看的；排班程式只看「種類」和下面的欄位。待處理的規則選好種類、填好欄位，把狀態改成「生效」再儲存。管理員和排班者都可以改。',
       fields: [
         { key: 'id', label: '編號', kind: 'text' },
         {
@@ -1767,12 +1776,6 @@ function viewConfig() {
           options: () => Object.entries(RULE_STATUS_NAME) as Array<[string, string]>,
         },
         { key: 'text', label: '中文說明', kind: 'textarea', wide: true },
-        {
-          key: 'type',
-          label: '種類',
-          kind: 'select',
-          options: () => Object.entries(RULE_TYPE_NAME),
-        },
         {
           key: 'hard',
           label: '一定要／盡量',
@@ -1784,13 +1787,7 @@ function viewConfig() {
           ],
         },
         { key: 'weight', label: '權重', kind: 'number', placeholder: '可不填' },
-        {
-          key: 'params',
-          label: '寫法',
-          kind: 'yaml',
-          wide: true,
-          placeholder: '例如：\nif: {event: 聖餐}\nforbid: [{role: "*", person: 胡庭瑞}]',
-        },
+        { key: 'params', label: '寫法', kind: 'rule', wide: true },
       ],
       blank: () => ({
         id: nextProposalId(c.rules),

@@ -391,7 +391,7 @@ describe('service schedules integration', () => {
     expect(badWhen.status).toBe(400);
     expect(((await badWhen.json()) as { error: string }).error).toContain('不能服事有問題');
 
-    // Scheduler cannot change roles or rules; admin can
+    // Scheduler cannot change roles; admin can
     const roles = y.config.roles.map((r) =>
       r.name === '司琴' ? { ...r, pool: [...r.pool, '張以琳'] } : r,
     );
@@ -435,7 +435,7 @@ describe('service schedules integration', () => {
     ]);
     expect(y.yaml).toContain('status: pending');
 
-    // Admin writes it as a rule and turns it on
+    // A scheduler writes it as a rule and turns it on
     const rules = [
       {
         ...y.config.rules[0]!,
@@ -448,7 +448,7 @@ describe('service schedules integration', () => {
       'PUT',
       '/api/schedules/years/2027/config/rules',
       { items: rules, version: y.version },
-      adminCookie,
+      schedCookie,
     );
     expect(ruleRes.status).toBe(200);
     y = await load();

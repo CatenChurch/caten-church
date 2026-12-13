@@ -76,7 +76,7 @@ export interface FormConfig {
 }
 
 /** 排班者可以改的區塊；其餘只有管理員可以改。 */
-export const SCHEDULER_SECTIONS = ['events', 'unavailable'] as const;
+export const SCHEDULER_SECTIONS = ['events', 'unavailable', 'rules'] as const;
 export const SECTIONS = [
   'groups',
   'roles',
