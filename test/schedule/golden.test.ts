@@ -2,7 +2,8 @@
 // 由 scripts/make-golden.mjs 產生。TS 版的檢查報告要一個字都不差。
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { check, prepare, prepareSolve } from '../../src/schedule/pipeline';
+import { check, prepareSolve } from '../../src/schedule/pipeline';
+import { prepare } from '../../src/schedule/yaml';
 import { cellKey } from '../../src/schedule/config';
 import type { Table } from '../../src/schedule/cells';
 import { report } from '../../src/schedule/check';

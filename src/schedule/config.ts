@@ -1,6 +1,5 @@
-// 讀設定（YAML）、展開群組、產生一年的主日清單、判斷規則的「什麼時候」。
+// 設定型別與解析（展開群組、產生一年的主日清單、判斷規則的「什麼時候」）。
 // 照 Python 版 service_schedule/config.py 一行一行移植；行為要一模一樣，tests/golden.test.ts 會跟 Python 版產生的標準答案逐字比對。
-import { load as yamlLoad } from 'js-yaml';
 
 export const RULE_TYPES = new Set([
   'same_week_once',
@@ -184,13 +183,6 @@ export function expand(cfg: Pick<Config, 'groups'>, names: unknown): string[] {
     for (const m of members) if (!out.includes(m)) out.push(m);
   }
   return out;
-}
-
-export function loadYaml(text: string): Config {
-  // JSON_SCHEMA 以外的型別（例如日期）也接受，跟 PyYAML safe_load 一樣
-  const raw = yamlLoad(text);
-  if (!raw || typeof raw !== 'object') throw new Error('設定檔是空的或格式不對');
-  return fromDict(raw as Record<string, unknown>);
 }
 
 export function fromDict(raw: Record<string, any>): Config {

@@ -9,7 +9,6 @@ import {
   type Section,
   nextProposalId,
 } from '../../../schedule/normalize';
-import { prepare } from '../../../schedule/pipeline';
 import { type SheetCell, fixedOf } from '../../../schedule/sheet';
 import { ApiError, errorMessage, useApi, useErrorHandler, useRunAction } from '../api';
 import { ask } from '../dialog';
@@ -369,8 +368,9 @@ function AdvancedYamlPanel(props: {
     tone: 'muted',
   });
 
-  const validate = (): boolean => {
+  const validate = async (): Promise<boolean> => {
     try {
+      const { prepare } = await import('../../../schedule/yaml');
       const p = prepare(yaml);
       setMsg({
         text: `格式沒問題：${p.cfg.roles.size} 個崗位、${p.cfg.rules.length} 條生效的規則、${p.services.length} 次聚會`,
@@ -384,7 +384,7 @@ function AdvancedYamlPanel(props: {
   };
 
   const save = async () => {
-    if (!validate()) return;
+    if (!(await validate())) return;
     if (!(await ask('整份匯入會換掉上面各區的全部設定和指定格子，確定嗎？'))) return;
     await run(async () => {
       await api.importConfig(props.year, yaml, props.version, '匯入整份設定檔');
@@ -419,7 +419,7 @@ function AdvancedYamlPanel(props: {
         >
           下載 YAML
         </button>
-        <button class="ghost" type="button" onClick={validate}>
+        <button class="ghost" type="button" onClick={() => void validate()}>
           檢查格式
         </button>
         {props.isAdmin ? (

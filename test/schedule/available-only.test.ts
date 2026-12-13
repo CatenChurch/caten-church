@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fromDict } from '../../src/schedule/config';
-import { fromYaml, toYaml } from '../../src/schedule/normalize';
+import { fromYaml, toYaml } from '../../src/schedule/yaml';
 
 const base = {
   year: 2027,

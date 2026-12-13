@@ -1,8 +1,7 @@
 /** @jsxImportSource hono/jsx/dom */
 // 一條規則的「種類＋寫法」：照 src/schedule/rule-form.ts 的欄位表畫表單，不用再手寫 YAML。
 // 表單沒照顧到的欄位放在「其他寫法」，原樣保留。改動直接寫回 row（工作台的草稿）。
-import { dump as yamlDump, load as yamlLoad } from 'js-yaml';
-import { useState } from 'hono/jsx/dom';
+import { useEffect, useRef, useState } from 'hono/jsx/dom';
 import type { RuleRow } from '../../../schedule/normalize';
 import {
   COND_FIELDS,
@@ -52,7 +51,23 @@ export function RuleParams(props: Props) {
   const { row, editable } = props;
   const [type, setTypeState] = useState(row.type);
   const [params, setParamsState] = useState<Params>(row.params);
-  const [extraText, setExtraText] = useState(yamlText(extraParams(row.type, row.params)));
+  const [extraText, setExtraText] = useState('');
+  const extraReq = useRef(0);
+
+  const loadExtraText = (extra: Params) => {
+    if (!Object.keys(extra).length) {
+      setExtraText('');
+      return;
+    }
+    const id = ++extraReq.current;
+    void import('../../../schedule/yaml').then(({ dumpYamlFragment }) => {
+      if (extraReq.current === id) setExtraText(dumpYamlFragment(extra));
+    });
+  };
+
+  useEffect(() => {
+    loadExtraText(extraParams(row.type, row.params));
+  }, []);
 
   const write = (next: Params) => {
     row.params = next;
@@ -63,21 +78,30 @@ export function RuleParams(props: Props) {
     row.type = to;
     setTypeState(to);
     write(next);
-    setExtraText(yamlText(extraParams(to, next)));
+    loadExtraText(extraParams(to, next));
   };
   const setExtra = (text: string) => {
     setExtraText(text);
-    try {
-      const parsed: unknown = text.trim() ? yamlLoad(text) : {};
+    const id = ++extraReq.current;
+    const apply = (parsed: unknown) => {
+      if (extraReq.current !== id) return;
       if (!isRecord(parsed)) throw new Error('要寫成「欄位: 值」的格式');
       const keys = formKeys(type);
       const kept: Params = {};
       for (const [k, v] of Object.entries(params)) if (keys.has(k)) kept[k] = v;
       write({ ...kept, ...parsed });
       props.onBad('');
-    } catch (err) {
-      props.onBad(`其他寫法看不懂：${errorMessage(err).split('\n')[0]}`);
+    };
+    if (!text.trim()) {
+      apply({});
+      return;
     }
+    void import('../../../schedule/yaml')
+      .then(({ loadYamlFragment }) => apply(loadYamlFragment(text)))
+      .catch((err) => {
+        if (extraReq.current === id)
+          props.onBad(`其他寫法看不懂：${errorMessage(err).split('\n')[0]}`);
+      });
   };
 
   const fields = RULE_FORMS[type];
@@ -127,9 +151,6 @@ export function RuleParams(props: Props) {
     </div>
   );
 }
-
-const yamlText = (v: Params) =>
-  Object.keys(v).length ? yamlDump(v, { flowLevel: 2, lineWidth: -1 }) : '';
 
 interface InputProps {
   field: ParamField;

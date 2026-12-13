@@ -3,7 +3,8 @@
 //   node dist/cli.mjs check 設定.yaml --assignment assignment.json
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import loadHighs from 'highs';
-import { prepare, prepareSolve, modelFor, finishSolve, check } from '../src/schedule/pipeline';
+import { prepareSolve, modelFor, finishSolve, check } from '../src/schedule/pipeline';
+import { prepare } from '../src/schedule/yaml';
 import { cellKey } from '../src/schedule/config';
 import { sKey, type Table } from '../src/schedule/cells';
 import { solveModel } from '../src/solver/highs';

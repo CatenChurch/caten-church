@@ -3,9 +3,16 @@
 // 排班、檢查、公開服事表用 sheet.ts 的 prepareForm() 從這個格式組出設定；YAML 只用在匯出入。
 // 指定格子不是設定，是服事表上鎖住的格子（schedule_cells.locked），見 sheet.ts；
 // 只有 YAML 匯出入（plugin 的格式）時才以 `fixed:` 出現，這裡負責讀寫那一段。
-// 前端和後端共用這支檔案，所以不能用到 Node 或 Workers 才有的東西。
-import { dump as yamlDump, load as yamlLoad } from 'js-yaml';
-import { type DateStr, label, loadYaml, parseDate, parseDates, splitNames } from './config';
+// 前端和後端共用這支檔案，所以不能用到 Node 或 Workers 才有的東西（也不依賴 js-yaml）。
+import {
+  type Config,
+  type DateStr,
+  fromDict,
+  label,
+  parseDate,
+  parseDates,
+  splitNames,
+} from './config';
 
 export type RuleStatus = 'active' | 'pending' | 'disabled';
 
@@ -108,13 +115,6 @@ const specOf = (v: unknown): string =>
     ? `${v.getUTCFullYear()}-${pad(v.getUTCMonth() + 1)}-${pad(v.getUTCDate())}`
     : String(v).trim();
 
-/** 讀 YAML 設定檔（plugin 用的格式）轉成表單格式。 */
-export function fromYaml(text: string): FormConfig {
-  const raw = yamlLoad(text);
-  if (!raw || typeof raw !== 'object') throw new Error('設定檔是空的或格式不對');
-  return fromRaw(raw as Record<string, any>);
-}
-
 export function fromRaw(raw: Record<string, any>): FormConfig {
   const year = parseInt(String(raw.year), 10);
   if (!Number.isInteger(year)) throw new Error('設定檔要寫 year，例如 year: 2027');
@@ -180,13 +180,6 @@ export function fromRaw(raw: Record<string, any>): FormConfig {
   });
 
   return sortForm({ year, groups, roles, events, unavailable, extraServices, rules });
-}
-
-/** 讀 YAML 設定檔裡的 `fixed:`（指定格子）。 */
-export function fixedFromYaml(text: string): FixedRow[] {
-  const raw = yamlLoad(text);
-  if (!raw || typeof raw !== 'object') throw new Error('設定檔是空的或格式不對');
-  return fixedFromRaw(raw as Record<string, any>);
 }
 
 export function fixedFromRaw(raw: Record<string, any>): FixedRow[] {
@@ -274,14 +267,6 @@ export function toRaw(f: FormConfig, fixed: FixedRow[] = []): Record<string, unk
   return raw;
 }
 
-/** 表單格式轉成 YAML 設定檔文字（排班程式、plugin 和「進階」匯出都用這份）。 */
-export function toYaml(f: FormConfig, fixed: FixedRow[] = []): string {
-  const head =
-    `# 茄典教會 ${f.year} 年服事表設定\n` +
-    '# 這份是從網站「設定」的表單產生的；要改請到網站改，或在「進階」整份匯入。\n\n';
-  return head + yamlDump(toRaw(sortForm(f), fixed), { lineWidth: -1, noRefs: true, flowLevel: 2 });
-}
-
 /**
  * 檢查會撞到資料表主鍵的重複（群組名稱、崗位名稱、行事曆日期、特別聚會日期、規則編號），
  * 用中文說是哪一筆重複，不要等到寫進資料庫才變成看不懂的錯誤。
@@ -323,10 +308,10 @@ export function checkDuplicates(f: FormConfig) {
   );
 }
 
-/** 檢查表單格式能不能變成可以排班的設定；不行就丟出中文的錯誤訊息。回傳對應的 YAML（測試和匯出用）。 */
+/** 檢查表單格式能不能變成可以排班的設定；不行就丟出中文的錯誤訊息。 */
 const TIME_RANGE = /^([01]?\d|2[0-3]):[0-5]\d\s*[-~～–]\s*([01]?\d|2[0-3]):[0-5]\d$/;
 
-export function validateForm(f: FormConfig): string {
+export function validateForm(f: FormConfig): Config {
   for (const g of f.groups) if (!g.name.trim()) throw new Error('有群組沒有名字');
   checkDuplicates(f);
   const roleNames = new Set<string>();
@@ -353,10 +338,9 @@ export function validateForm(f: FormConfig): string {
     if (ids.has(r.id)) throw new Error(`規則編號「${r.id}」重複了`);
     ids.add(r.id);
   }
-  const text = toYaml(f);
-  const cfg = loadYaml(text); // 跟排班程式用同一支讀檔，錯誤訊息也一樣
+  const cfg = fromDict(toRaw(sortForm(f))); // 跟排班程式用同一支檢查邏輯，不需多繞一次 YAML
   if (cfg.year !== f.year) throw new Error(`設定檔的 year 是 ${cfg.year}，不是 ${f.year}`);
-  return text;
+  return cfg;
 }
 
 /** 下一個「提出的規則」編號：提1、提2… */

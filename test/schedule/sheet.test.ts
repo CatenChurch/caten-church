@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { fromYaml } from '../../src/schedule/normalize';
-import { check, prepare } from '../../src/schedule/pipeline';
+import { check } from '../../src/schedule/pipeline';
+import { fromYaml, prepare } from '../../src/schedule/yaml';
 import { type SheetCell, prepareForm, tableOf } from '../../src/schedule/sheet';
 
 const YAML = `year: 2027

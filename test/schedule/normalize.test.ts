@@ -5,13 +5,11 @@ import type { Table } from '../../src/schedule/cells';
 import {
   type FormConfig,
   coerceFixed,
-  fixedFromYaml,
-  fromYaml,
   nextProposalId,
-  toYaml,
   validateForm,
 } from '../../src/schedule/normalize';
-import { check, prepare } from '../../src/schedule/pipeline';
+import { check } from '../../src/schedule/pipeline';
+import { fixedFromYaml, fromYaml, prepare, toYaml } from '../../src/schedule/yaml';
 
 const exampleYaml = readFileSync(new URL('../../examples/範例設定.yaml', import.meta.url), 'utf8');
 const golden = new URL('./golden/', import.meta.url);
@@ -108,9 +106,11 @@ describe('規則的狀態', () => {
 
   it('待處理和停用的規則留在設定檔裡，但排班不會用到', () => {
     for (const status of ['pending', 'disabled'] as const) {
-      const text = validateForm(withProposal(status));
+      const f = withProposal(status);
+      const cfg = validateForm(f);
+      const text = toYaml(f);
       expect(text).toContain(`status: ${status}`);
-      expect(prepare(text).cfg.rules).toHaveLength(prepare(exampleYaml).cfg.rules.length);
+      expect(cfg.rules).toHaveLength(prepare(exampleYaml).cfg.rules.length);
       expect(fromYaml(text).rules.at(-1)).toMatchObject({ id: '提1', status });
     }
   });
@@ -118,7 +118,7 @@ describe('規則的狀態', () => {
   it('停用一條會生效的規則，排班就不用它', () => {
     const f = fromYaml(exampleYaml);
     f.rules[1]!.status = 'disabled';
-    const ids = prepare(validateForm(f)).cfg.rules.map((r) => r.id);
+    const ids = validateForm(f).rules.map((r) => r.id);
     expect(ids).not.toContain(f.rules[1]!.id);
   });
 });
@@ -136,7 +136,8 @@ describe('表單檢查', () => {
         time: '19:30-21:00',
       },
     ];
-    const text = validateForm(f);
+    validateForm(f);
+    const text = toYaml(f);
     expect(fromYaml(text).extraServices[0]!.time).toBe('19:30-21:00');
     expect(prepare(text).services.find((s) => s.extra)!.time).toBe('19:30-21:00');
     f.extraServices[0]!.time = '晚上';

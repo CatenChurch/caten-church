@@ -1,15 +1,6 @@
 // 排班和檢查的前置作業，對應 service_schedule.py 的 cmd_solve／cmd_check。
 // 網站上「表」存在 D1；這裡把它當成 Python 版的 --sheet。
-import {
-  type Config,
-  type DateStr,
-  type Service,
-  buildServices,
-  cellKey,
-  label,
-  loadYaml,
-  parseDate,
-} from './config';
+import { type Config, type DateStr, type Service, cellKey, label, parseDate } from './config';
 import { type Assignment, type Cells, type Table, buildCells, cellsForCheck, sKey } from './cells';
 import { type LinearModel, buildModel, decode } from './model';
 import { type Report, report } from './check';
@@ -17,12 +8,6 @@ import { type Report, report } from './check';
 export interface Prepared {
   cfg: Config;
   services: Service[];
-}
-
-export function prepare(yamlText: string): Prepared {
-  const cfg = loadYaml(yamlText);
-  const services = buildServices(cfg);
-  return { cfg, services };
 }
 
 /** 一段日期（含頭尾）；沒寫的那一頭不限。 */
