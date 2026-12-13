@@ -1,16 +1,15 @@
 // 排服事表網站的畫面。沒有用框架：一個 state、每次改動整頁重畫。
 import { dump as yamlDump, load as yamlLoad } from 'js-yaml';
-import readExcelFile from 'read-excel-file/browser';
-import writeXlsxFile from 'write-excel-file/browser';
-import { type Service, cellKey, label, serviceQuarter, splitNames } from '../../schedule/config';
-import { type Grid, type ImportDiff, diffImport, parseCsv } from './importer';
+import { cellKey, label, splitNames } from '../../schedule/config';
 import { fmtTime } from './time';
-import { ApiError, api } from './api';
+import { ApiError, api, errorMessage } from './api';
 import { type ChangeRow, mountChanges } from './views/changes';
+import { mountGrid } from './views/grid';
 import { type Member, mountMembers } from './views/members';
 import { mountNewYear } from './views/new-year';
 import { mountCheck, mountReport } from './views/report';
 import { mountRuleParams } from './views/rule-params';
+import { type CalendarStatus, mountTable } from './views/table';
 import { ask, tell } from './dialog';
 import {
   type EventRow,
@@ -40,7 +39,6 @@ import {
   finishSolve,
   modelFor,
   type DateRange,
-  orphanCells,
   prepare,
   prepareSolve,
   quarterRange,
@@ -143,7 +141,6 @@ interface State {
   table: Table;
   view: string;
   quarter: number;
-  editing: string;
   checkReport: Report | null;
   solveForm: {
     roles: string[];
@@ -161,23 +158,7 @@ interface State {
   flash: string;
   fatal: string;
   /** Google 行事曆邀請狀態；後台沒連結教會帳號時 enabled 是 false */
-  calendar: null | {
-    enabled: boolean;
-    account: string | null;
-    syncedAt: string | null;
-    summary: string | null;
-    pending: number;
-    missing: string[];
-    error: string | null;
-  };
-  calendarBusy: boolean;
-  /** 匯入 Excel／CSV 的預覽；送出或取消後清掉 */
-  importing: null | {
-    name: string;
-    grids: Grid[];
-    clearBlanks: boolean;
-    diff: ImportDiff;
-  };
+  calendar: CalendarStatus | null;
 }
 
 const state: State = {
@@ -190,7 +171,6 @@ const state: State = {
   table: new Map(),
   view: location.hash.slice(1) || 'table',
   quarter: 1,
-  editing: '', // 正在編輯的格子 cellKey
   checkReport: null,
   solveForm: {
     roles: [],
@@ -207,8 +187,6 @@ const state: State = {
   flash: '',
   fatal: '',
   calendar: null,
-  calendarBusy: false,
-  importing: null,
 };
 
 function setFlash(msg: string) {
@@ -257,153 +235,22 @@ async function loadYear() {
 }
 
 // ---------- 服事表格子 ----------
-function servicesIn(q: number) {
-  return state.prep!.services.filter((s) => serviceQuarter(s) === q);
-}
-
-/** 表上這格是誰（指定格子也在表上） */
-function namesAt(t: Table, date: string, role: string) {
-  return t.get(cellKey(date, role)) ?? [];
-}
-
 function grid(opts: {
   q: number;
   table: Table;
   editable?: boolean;
   diff?: Map<string, { from: string[]; to: string[] }>;
 }) {
-  const prep = state.prep!;
-  const svcs = servicesIn(opts.q);
-  const roles = [...prep.cfg.roles.keys()].filter((r) => svcs.some((s) => s.roles.includes(r)));
-  const head = h(
-    'tr',
-    {},
-    h('th', { class: 'sticky' }, '崗位'),
-    svcs.map((s) =>
-      h(
-        'th',
-        { class: s.extra ? 'extra' : '' },
-        label(s.date),
-        s.extra ? h('div', { class: 'tag' }, s.name) : null,
-      ),
-    ),
-  );
-  const tags = h(
-    'tr',
-    { class: 'tags' },
-    h('th', { class: 'sticky' }, '行事曆'),
-    svcs.map((s) => h('td', {}, s.extra ? '' : s.tags.join('／'))),
-  );
-  const rows = roles.map((role) => {
-    const r = prep.cfg.roles.get(role)!;
-    return h(
-      'tr',
-      {},
-      h('th', { class: 'sticky' }, role, r.input ? h('span', { class: 'muted' }, ' 手填') : null),
-      svcs.map((s) => {
-        if (!s.roles.includes(role)) return h('td', { class: 'na' }, '');
-        const k = cellKey(s.date, role);
-        const fixed = prep.cfg.fixed.has(k);
-        const names = namesAt(opts.table, s.date, role);
-        const d = opts.diff?.get(k);
-        const cls = [
-          fixed ? 'fixed' : '',
-          d ? 'changed' : '',
-          opts.editable && !fixed ? 'editable' : '',
-        ].join(' ');
-        if (opts.editable && state.editing === k)
-          return h('td', { class: 'editing' }, editor(s, role, names));
-        return h(
-          'td',
-          {
-            class: cls,
-            title: fixed
-              ? '指定格子，要改請到「設定 → 指定格子」'
-              : d
-                ? `原本：${d.from.join('、') || '空白'}`
-                : '',
-            onclick:
-              opts.editable && !fixed
-                ? () => {
-                    state.editing = k;
-                    render();
-                  }
-                : undefined,
-          },
-          d
-            ? [
-                h('s', { class: 'muted' }, d.from.join('、')),
-                d.from.length ? h('br') : null,
-                d.to.join('、') || '（空）',
-              ]
-            : names.join('、'),
-        );
-      }),
-    );
-  });
-  return h(
-    'div',
-    { class: 'grid-wrap' },
-    h('table', { class: 'grid' }, h('thead', {}, head, tags), h('tbody', {}, rows)),
-  );
-}
-
-function editor(s: Service, role: string, names: string[]) {
-  const r = state.prep!.cfg.roles.get(role)!;
-  const id = `dl-${role}`;
-  const input = h('input', {
-    value: names.join('、'),
-    list: id,
-    placeholder: '名字，用、分隔',
-    'aria-label': `${label(s.date)} ${role}`,
-  }) as HTMLInputElement;
-  let saved = false; // Enter 存檔後重畫會觸發 blur，不要存兩次
-  const save = async () => {
-    if (saved) return;
-    saved = true;
-    const next = splitNames(input.value);
-    state.editing = '';
-    if (sameNames(next, names)) return render();
-    try {
-      await api('PATCH', `/years/${state.year}/cells`, {
-        changes: [
-          { date: s.date, role, names: next, expect: state.table.get(cellKey(s.date, role)) ?? [] },
-        ],
-        summary: `${label(s.date)} ${role}：${names.join('、') || '空白'} → ${next.join('、') || '空白'}`,
-      });
-      if (next.length) state.table.set(cellKey(s.date, role), next);
-      else state.table.delete(cellKey(s.date, role));
-      state.checkReport = null;
-      setFlash(`已存：${label(s.date)} ${role}`);
-    } catch (e) {
-      await failWrite(e);
-    }
-  };
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') save();
-    if (e.key === 'Escape') {
-      saved = true;
-      state.editing = '';
-      render();
-    }
-  });
-  input.addEventListener('blur', save, { once: true });
-  setTimeout(() => input.focus(), 0);
-  return [
-    input,
-    h(
-      'datalist',
-      { id },
-      [...r.pool, ...r.manual].map((p) => h('option', { value: p })),
-    ),
-  ];
+  const el = h('div');
+  mountGrid(el, { prep: state.prep!, ...opts });
+  return el;
 }
 
 async function failWrite(e: unknown) {
   if (e instanceof ApiError && e.status === 409) {
     await tell(e.message);
     await loadYear();
-  } else await tell((e as Error).message);
+  } else await tell(errorMessage(e));
   render();
 }
 
@@ -423,263 +270,6 @@ function download(name: string, content: BlobPart, type: string) {
     a.remove();
     URL.revokeObjectURL(url);
   }, 1000);
-}
-
-// ---------- 匯出 ----------
-function quarterRows(q: number): string[][] {
-  const prep = state.prep!;
-  const svcs = servicesIn(q);
-  const roles = [...prep.cfg.roles.keys()].filter((r) => svcs.some((s) => s.roles.includes(r)));
-  return [
-    ['日期', ...svcs.map((s) => label(s.date))],
-    ['行事曆', ...svcs.map((s) => (s.extra ? s.name : s.tags.join('／')))],
-    ...roles.map((r) => [
-      r,
-      ...svcs.map((s) => (s.roles.includes(r) ? namesAt(state.table, s.date, r).join('、') : '')),
-    ]),
-  ];
-}
-
-function exportCsv(q: number) {
-  const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
-  const text = quarterRows(q)
-    .map((r) => r.map(esc).join(','))
-    .join('\r\n');
-  download(`${state.year}服事表_Q${q}.csv`, '﻿' + text, 'text/csv'); // BOM：Excel 才認得中文
-}
-
-async function exportXlsx() {
-  const sheets = [1, 2, 3, 4].map((q) => {
-    const rows = quarterRows(q);
-    return {
-      sheet: `Q${q}`,
-      data: rows.map((r, i) =>
-        r.map((v, j) => ({
-          value: v,
-          fontWeight: i < 2 || j === 0 ? ('bold' as const) : undefined,
-          wrap: true,
-        })),
-      ),
-      columns: [{ width: 10 }, ...rows[0].slice(1).map(() => ({ width: 9 }))],
-      stickyRowsCount: 2,
-      stickyColumnsCount: 1,
-    };
-  });
-  const blob = await writeXlsxFile(sheets).toBlob();
-  download(`${state.year}服事表.xlsx`, blob, blob.type);
-}
-
-// ---------- Google 行事曆 ----------
-async function syncCalendarNow() {
-  const msg =
-    '要用教會帳號把今天以後的服事送到 Google 行事曆嗎？\n' +
-    '新排到的同工會收到邀請，有改動的會收到更新通知，被拿掉的會收到取消通知；沒改的不會再寄。';
-  if (!(await ask(msg))) return;
-  state.calendarBusy = true;
-  render();
-  try {
-    state.calendar = await api('POST', `/years/${state.year}/calendar/sync`);
-    setFlash(
-      state.calendar?.error
-        ? `發送失敗：${state.calendar.error}`
-        : `已發送到 Google 行事曆：${state.calendar?.summary ?? ''}`,
-    );
-  } catch (e) {
-    tell((e as Error).message);
-  }
-  state.calendarBusy = false;
-  render();
-}
-
-function calendarBar() {
-  const cal = state.calendar;
-  if (!cal?.enabled) return null;
-  const status = cal.error
-    ? `上次發送失敗：${cal.error}`
-    : cal.syncedAt
-      ? `上次發送 ${fmtTime(cal.syncedAt)}（${cal.summary}${cal.pending ? `，還有 ${cal.pending} 場沒送完，請再按一次` : ''}）`
-      : '還沒發送過';
-  return h(
-    'div',
-    {},
-    h(
-      'p',
-      { class: cal.error || cal.pending ? 'warn' : 'muted' },
-      `服事邀請（${cal.account}）：排好後按一次就會寄給同工。${status} `,
-      h(
-        'button',
-        { class: 'ghost', onclick: syncCalendarNow, disabled: state.calendarBusy || undefined },
-        state.calendarBusy ? '發送中…' : '發送到行事曆',
-      ),
-    ),
-    cal.missing.length
-      ? h(
-          'p',
-          { class: 'warn' },
-          `這些名字對不到會員 email，不會收到邀請：${cal.missing.join('、')}`,
-        )
-      : null,
-  );
-}
-
-// ---------- 匯入 ----------
-async function readImportFile(file: File): Promise<Grid[]> {
-  if (/\.csv$/i.test(file.name) || file.type === 'text/csv') return [parseCsv(await file.text())];
-  const sheets = await readExcelFile(file);
-  return sheets.map((x) => x.data as Grid);
-}
-
-function pickImportFile() {
-  const input = h('input', {
-    type: 'file',
-    accept: '.xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  }) as HTMLInputElement;
-  input.addEventListener('change', async () => {
-    const file = input.files?.[0];
-    if (!file) return;
-    try {
-      const grids = await readImportFile(file);
-      state.importing = {
-        name: file.name,
-        grids,
-        clearBlanks: false,
-        diff: diffImport(grids, state.prep!, state.table),
-      };
-    } catch (e) {
-      tell(`讀不懂這個檔案：${(e as Error).message}`);
-      state.importing = null;
-    }
-    render();
-  });
-  input.click();
-}
-
-function rediffImport() {
-  const imp = state.importing!;
-  imp.diff = diffImport(imp.grids, state.prep!, state.table, { clearBlanks: imp.clearBlanks });
-}
-
-async function submitImport() {
-  const imp = state.importing!;
-  const { changes } = imp.diff;
-  if (!changes.length) return;
-  if (changes.length > 2000) return tell('一次最多匯入 2000 格，請分季匯入。');
-  try {
-    await api('PATCH', `/years/${state.year}/cells`, {
-      changes: changes.map((c) => ({ date: c.date, role: c.role, names: c.to, expect: c.from })),
-      summary: `匯入 ${changes.length} 格（${imp.name}）`.slice(0, 200),
-    });
-    state.importing = null;
-    await loadYear();
-    state.checkReport = null;
-    setFlash(`已匯入 ${changes.length} 格`);
-  } catch (e) {
-    if (e instanceof ApiError && e.status === 409) {
-      tell(`${e.message}\n\n已經重新載入，請再確認一次預覽。`);
-      await loadYear();
-      rediffImport();
-      render();
-    } else await failWrite(e);
-  }
-}
-
-function importPanel() {
-  const imp = state.importing;
-  if (!imp) return null;
-  const d = imp.diff;
-  const shown = d.changes.slice(0, 300);
-  const notes: Array<[string, string[]]> = [
-    ['設定檔指定的格子（灰色）不會被匯入蓋掉，要改請到「設定」', d.skippedFixed],
-    ['不是這一年的聚會日期，略過', d.unknownDates],
-    ['設定裡沒有這些崗位，略過', d.unknownRoles],
-    ['那天沒有這個崗位，略過', d.notACell],
-    ['不在任何崗位的人員名單裡（照樣寫入，請確認沒打錯）', d.unknownNames],
-  ];
-  return h(
-    'div',
-    { class: 'panel' },
-    h('h3', {}, `匯入預覽：${imp.name}`),
-    h(
-      'p',
-      { class: d.changes.length ? '' : 'muted' },
-      d.changes.length
-        ? `會改 ${d.changes.length} 格。確認後才會寫入，並記一筆變更紀錄。`
-        : '檔案裡的內容跟目前的服事表一樣，沒有要改的格子。',
-    ),
-    h(
-      'label',
-      {},
-      h('input', {
-        type: 'checkbox',
-        checked: imp.clearBlanks || undefined,
-        onchange: (e: Event) => {
-          imp.clearBlanks = (e.target as HTMLInputElement).checked;
-          rediffImport();
-          render();
-        },
-      }),
-      ' 檔案裡空白的格子也清空（預設不動）',
-    ),
-    notes
-      .filter(([, list]) => list.length)
-      .map(([title, list]) =>
-        h(
-          'p',
-          { class: 'warn' },
-          `${title}：${list.slice(0, 10).join('、')}${list.length > 10 ? ` 等 ${list.length} 項` : ''}`,
-        ),
-      ),
-    shown.length
-      ? h(
-          'div',
-          { class: 'table-wrap' },
-          h(
-            'table',
-            { class: 'list' },
-            h(
-              'tr',
-              {},
-              h('th', {}, '日期'),
-              h('th', {}, '崗位'),
-              h('th', {}, '原本'),
-              h('th', {}, '改成'),
-            ),
-            shown.map((c) =>
-              h(
-                'tr',
-                {},
-                h('td', { class: 'nowrap' }, label(c.date)),
-                h('td', { class: 'nowrap' }, c.role),
-                h('td', {}, c.from.join('、') || '空白'),
-                h('td', {}, c.to.join('、') || '空白'),
-              ),
-            ),
-          ),
-        )
-      : null,
-    d.changes.length > shown.length
-      ? h('p', { class: 'muted' }, `只列出前 ${shown.length} 格。`)
-      : null,
-    h(
-      'div',
-      { class: 'form-actions' },
-      h(
-        'button',
-        { class: 'primary', onclick: submitImport, disabled: !d.changes.length || undefined },
-        `寫入 ${d.changes.length} 格`,
-      ),
-      h(
-        'button',
-        {
-          onclick: () => {
-            state.importing = null;
-            render();
-          },
-        },
-        '取消',
-      ),
-    ),
-  );
 }
 
 // ---------- 排班 ----------
@@ -887,34 +477,35 @@ function solveProgress() {
 
 // ---------- 各頁 ----------
 function viewTable() {
-  const q = state.quarter;
-  const orphan = orphanCells(state.prep!, state.table);
-  return [
-    h(
-      'div',
-      { class: 'toolbar' },
-      quarterTabs(),
-      h('span', { class: 'spacer' }),
-      h('button', { class: 'ghost', onclick: () => exportCsv(q) }, `匯出 CSV（Q${q}）`),
-      h('button', { class: 'ghost', onclick: () => exportXlsx() }, '匯出 Excel（全年）'),
-      h('button', { class: 'ghost', onclick: pickImportFile }, '匯入 Excel／CSV'),
-    ),
-    calendarBar(),
-    importPanel(),
-    h(
-      'p',
-      { class: 'muted' },
-      '點格子可以直接改，存檔後記在變更紀錄。灰色是指定格子（例如領唱），要改請到「設定 → 指定格子」。要整批改，可以先匯出 Excel，改好再匯入。',
-    ),
-    grid({ q, table: state.table, editable: true }),
-    orphan.length
-      ? h(
-          'p',
-          { class: 'warn' },
-          `表上有 ${orphan.length} 格的日期或崗位已經不在設定裡：${orphan.slice(0, 5).join('、')}…`,
-        )
-      : null,
-  ];
+  const el = h('div');
+  mountTable(el, {
+    year: state.year,
+    quarter: state.quarter,
+    prep: state.prep!,
+    table: state.table,
+    calendar: state.calendar,
+    onQuarterChange: (q) => {
+      state.quarter = q;
+    },
+    onDownload: download,
+    onFlash: setFlash,
+    onCalendarChange: (cal) => {
+      state.calendar = cal;
+    },
+    onCellSaved: (date, role, next, flash) => {
+      if (next.length) state.table.set(cellKey(date, role), next);
+      else state.table.delete(cellKey(date, role));
+      state.checkReport = null;
+      setFlash(flash);
+    },
+    onReloadYear: async () => {
+      await loadYear();
+      state.checkReport = null;
+      return state.table;
+    },
+    onFailWrite: failWrite,
+  });
+  return el;
 }
 
 function quarterTabs(onChange?: () => void) {
