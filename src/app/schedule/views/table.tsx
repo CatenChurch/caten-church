@@ -1,8 +1,6 @@
 /** @jsxImportSource hono/jsx/dom */
 // 「服事表」頁：按季檢視與點格編輯、匯出 CSV／Excel、整批匯入預覽、發送 Google 行事曆邀請。
 import { useState } from 'hono/jsx/dom';
-import readExcelFile from 'read-excel-file/browser';
-import writeXlsxFile from 'write-excel-file/browser';
 import type { CalendarStatus } from '../../../schedule/api-types';
 import type { Table } from '../../../schedule/cells';
 import { type Service, cellKey, label } from '../../../schedule/config';
@@ -49,6 +47,7 @@ function quarterRows(prep: Prepared, table: Table, q: number): string[][] {
 
 async function readImportFile(file: File): Promise<Grid[]> {
   if (/\.csv$/i.test(file.name) || file.type === 'text/csv') return [parseCsv(await file.text())];
+  const { default: readExcelFile } = await import('read-excel-file/browser');
   const sheets = await readExcelFile(file);
   return sheets.map((x) => x.data.map((row) => [...row]));
 }
@@ -211,25 +210,28 @@ export function TableView(props: TableViewProps) {
   };
 
   const exportXlsx = async () => {
-    const bold: 'bold' = 'bold';
-    const sheets = [1, 2, 3, 4].map((q) => {
-      const rows = quarterRows(prep, table, q);
-      return {
-        sheet: `Q${q}`,
-        data: rows.map((r, i) =>
-          r.map((v, j) => ({
-            value: v,
-            fontWeight: i < 2 || j === 0 ? bold : undefined,
-            wrap: true,
-          })),
-        ),
-        columns: [{ width: 10 }, ...(rows[0]?.slice(1) ?? []).map(() => ({ width: 9 }))],
-        stickyRowsCount: 2,
-        stickyColumnsCount: 1,
-      };
+    await run(async () => {
+      const { default: writeXlsxFile } = await import('write-excel-file/browser');
+      const bold: 'bold' = 'bold';
+      const sheets = [1, 2, 3, 4].map((q) => {
+        const rows = quarterRows(prep, table, q);
+        return {
+          sheet: `Q${q}`,
+          data: rows.map((r, i) =>
+            r.map((v, j) => ({
+              value: v,
+              fontWeight: i < 2 || j === 0 ? bold : undefined,
+              wrap: true,
+            })),
+          ),
+          columns: [{ width: 10 }, ...(rows[0]?.slice(1) ?? []).map(() => ({ width: 9 }))],
+          stickyRowsCount: 2,
+          stickyColumnsCount: 1,
+        };
+      });
+      const blob = await writeXlsxFile(sheets).toBlob();
+      props.onDownload(`${year}服事表.xlsx`, blob, blob.type);
     });
-    const blob = await writeXlsxFile(sheets).toBlob();
-    props.onDownload(`${year}服事表.xlsx`, blob, blob.type);
   };
 
   const pickImportFile = () => {
