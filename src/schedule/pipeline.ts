@@ -2,6 +2,7 @@
 // 網站上「表」存在 D1；這裡把它當成 Python 版的 --sheet。
 import {
   type Config,
+  type DateStr,
   type Service,
   buildServices,
   cellKey,
@@ -24,10 +25,22 @@ export function prepare(yamlText: string): Prepared {
   return { cfg, services };
 }
 
+/** 一段日期（含頭尾）；沒寫的那一頭不限。 */
+export interface DateRange {
+  from?: DateStr;
+  to?: DateStr;
+}
+
+/**
+ * 這次要排哪些格子：「崗位 × 日期範圍」。範圍外的格子一律照表上保留，
+ * 而且照樣算進每季次數、不連續等規則，所以只重排一季也不會跟其他季衝突。
+ */
 export interface SolveOptions {
   /** 只排這些崗位（預設全部非 input 崗位） */
   roles?: string[];
-  /** 另外保留表上已填的崗位（input 崗位和這次不排的崗位一定保留） */
+  /** 只排這段日期（預設全年） */
+  range?: DateRange;
+  /** 範圍內另外保留表上已填的崗位（input 崗位和這次不排的崗位一定保留） */
   keep?: string[];
 }
 
@@ -36,6 +49,18 @@ export interface SolveJob {
   warnings: string[];
   solveRoles: string[];
   keepRoles: string[];
+  range: DateRange;
+}
+
+export const inRange = (d: DateStr, r: DateRange) =>
+  (!r.from || d >= r.from) && (!r.to || d <= r.to);
+
+/** 某一季的日期範圍，例如 2027 Q1 → 2027-01-01～2027-03-31。 */
+export function quarterRange(year: number, q: number): DateRange {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const endMonth = q * 3;
+  const lastDay = new Date(Date.UTC(year, endMonth, 0)).getUTCDate();
+  return { from: `${year}-${pad(endMonth - 2)}-01`, to: `${year}-${pad(endMonth)}-${lastDay}` };
 }
 
 export function prepareSolve(p: Prepared, table: Table, opt: SolveOptions = {}): SolveJob {
@@ -51,18 +76,22 @@ export function prepareSolve(p: Prepared, table: Table, opt: SolveOptions = {}):
     ...all.filter((r) => r.input).map((r) => r.name),
     ...all.map((r) => r.name).filter((r) => !solveRoles.has(r)),
   ]);
+  const range = opt.range ?? {};
   const locked: Table = new Map(cfg.fixed);
   for (const [k, names] of table) {
-    const role = k.slice(k.indexOf('|') + 1);
-    if (keep.has(role) && !locked.has(k)) locked.set(k, names);
+    const i = k.indexOf('|');
+    const date = k.slice(0, i);
+    const role = k.slice(i + 1);
+    if ((keep.has(role) || !inRange(date, range)) && !locked.has(k)) locked.set(k, names);
   }
   const built = buildCells(cfg, services, locked);
-  // 這次不排、表上也沒填的崗位：不檢查空格
-  const cells: Cells = new Map(
-    [...built.cells].filter(([, c]) => solveRoles.has(c.role) || c.locked !== null),
-  );
+  // 不在這次範圍（崗位或日期）、表上也沒填的格子：不排，也不檢查空格
+  const wanted = (c: { role: string; service: Service }) =>
+    solveRoles.has(c.role) && inRange(c.service.date, range);
+  const cells: Cells = new Map([...built.cells].filter(([, c]) => wanted(c) || c.locked !== null));
   const warnings = [...built.warnings];
   for (const x of cfg.extraServices) {
+    if (!inRange(parseDate(x.date, cfg.year), range)) continue;
     for (const role of x.need_input ?? []) {
       if (!locked.has(cellKey(x.date, role)))
         warnings.push(`${label(x.date)} ${x.name ?? ''}還沒有${role}，請提供`);
@@ -74,6 +103,7 @@ export function prepareSolve(p: Prepared, table: Table, opt: SolveOptions = {}):
     warnings,
     solveRoles: order.filter((r) => solveRoles.has(r)),
     keepRoles: order.filter((r) => keep.has(r)),
+    range,
   };
 }
 
