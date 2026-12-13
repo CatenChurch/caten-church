@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, test } from 'vitest';
 import loadHighs from 'highs';
 import * as C from '../../src/schedule/config';
-import { loadYaml } from '../../src/schedule/yaml';
+import { loadYaml } from './yaml-helper';
 import {
   type Assignment,
   type Table,

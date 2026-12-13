@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cellKey } from '../../src/schedule/config';
-import { prepare } from '../../src/schedule/yaml';
+import { prepare } from './yaml-helper';
 import { diffImport, parseCellDate, parseCsv } from '../../src/app/schedule/importer';
 
 // 只用假名字

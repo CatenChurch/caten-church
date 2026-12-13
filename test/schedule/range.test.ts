@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cellKey } from '../../src/schedule/config';
 import type { Table } from '../../src/schedule/cells';
 import { prepareSolve, quarterRange } from '../../src/schedule/pipeline';
-import { prepare } from '../../src/schedule/yaml';
+import { prepare } from './yaml-helper';
 
 const YAML = `year: 2027
 roles:

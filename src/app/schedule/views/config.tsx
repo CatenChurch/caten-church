@@ -1,15 +1,18 @@
 /** @jsxImportSource hono/jsx/dom */
-// 「設定」頁：分區表單（不能服事、行事曆、指定格子、規則、群組、崗位、特別聚會）、提出新規則、進階 YAML。
+// 「設定」頁：分區表單（不能服事、行事曆、指定格子、規則、群組、崗位、特別聚會）、提出新規則、進階 JSON。
 import { useRef, useState } from 'hono/jsx/dom';
+import { parseConfigJson } from '../../../schedule/api-types';
 import { splitNames } from '../../../schedule/config';
 import {
   type FixedRow,
   type FormConfig,
   SCHEDULER_SECTIONS,
   type Section,
+  coerceFixed,
   nextProposalId,
+  validateForm,
 } from '../../../schedule/normalize';
-import { type SheetCell, fixedOf } from '../../../schedule/sheet';
+import { type SheetCell, fixedOf, prepareForm } from '../../../schedule/sheet';
 import { ApiError, errorMessage, useApi, useErrorHandler, useRunAction } from '../api';
 import { ask } from '../dialog';
 import { onChecked, onValue } from '../dom';
@@ -350,11 +353,11 @@ function ProposeRulePanel(props: { year: number; onProposed: (flash: string) => 
   );
 }
 
-function AdvancedYamlPanel(props: {
+function AdvancedJsonPanel(props: {
   year: number;
   version: number;
-  yaml: string;
-  hasConfig: boolean;
+  config: FormConfig;
+  cells: SheetCell[];
   prepError: string;
   isAdmin: boolean;
   onDownload: (name: string, content: BlobPart, type: string) => void;
@@ -362,62 +365,82 @@ function AdvancedYamlPanel(props: {
 }) {
   const api = useApi();
   const run = useRunAction();
-  const [yaml, setYaml] = useState(props.yaml);
+  const currentJson = JSON.stringify({ ...props.config, fixed: fixedOf(props.cells) }, null, 2);
+  const [jsonText, setJsonText] = useState(currentJson);
   const [msg, setMsg] = useState<{ text: string; tone: 'muted' | 'good' | 'bad' }>({
     text: props.prepError ? `目前的設定有問題：${props.prepError}` : '',
     tone: 'muted',
   });
 
-  const validate = async (): Promise<boolean> => {
+  const validate = (): { config: FormConfig; fixed: FixedRow[] } | null => {
     try {
-      const { prepare } = await import('../../../schedule/yaml');
-      const p = prepare(yaml);
+      const parsed = parseConfigJson(jsonText);
+      if (parsed.config.year !== props.year)
+        throw new Error(`設定檔的 year 是 ${parsed.config.year}，不是 ${props.year}`);
+      validateForm(parsed.config);
+      const fixed = coerceFixed(
+        parsed.fixed,
+        props.year,
+        parsed.config.roles.map((r) => r.name),
+      );
+      const p = prepareForm(
+        parsed.config,
+        fixed.map((f) => ({ ...f, locked: true })),
+      );
       setMsg({
         text: `格式沒問題：${p.cfg.roles.size} 個崗位、${p.cfg.rules.length} 條生效的規則、${p.services.length} 次聚會`,
         tone: 'good',
       });
-      return true;
+      return { config: parsed.config, fixed };
     } catch (e) {
       setMsg({ text: errorMessage(e), tone: 'bad' });
-      return false;
+      return null;
     }
   };
 
   const save = async () => {
-    if (!(await validate())) return;
+    const parsed = validate();
+    if (!parsed) return;
     if (!(await ask('整份匯入會換掉上面各區的全部設定和指定格子，確定嗎？'))) return;
     await run(async () => {
-      await api.importConfig(props.year, yaml, props.version, '匯入整份設定檔');
+      await api.importConfig(
+        props.year,
+        parsed.config,
+        props.version,
+        '匯入整份設定檔',
+        parsed.fixed,
+      );
       await props.onImported('設定已匯入');
     });
   };
 
   return (
-    <details class="panel cfg-section" open={!props.hasConfig || undefined}>
+    <details class="panel cfg-section">
       <summary>
-        <span class="cfg-title">進階：YAML 設定檔</span>
+        <span class="cfg-title">進階：JSON 設定檔</span>
       </summary>
       <p class="muted">
-        上面各區存檔時會自動產生這份 YAML（含指定格子），格式跟排服事表 plugin 一樣，可以下載給 AI
-        或 plugin 用。
-        {props.isAdmin ? '管理員也可以貼上整份 YAML 匯入（會換掉上面全部的設定和指定格子）。' : ''}
+        這份 JSON 包含上面各區設定與指定格子，可下載備份或交給 AI 協助修改。
+        {props.isAdmin ? '管理員也可以貼上整份 JSON 匯入（會換掉上面全部的設定和指定格子）。' : ''}
       </p>
       <textarea
         spellcheck={false}
         readonly={!props.isAdmin}
         rows={24}
         class="code"
-        value={yaml}
-        onInput={onValue(setYaml)}
+        value={jsonText}
+        onInput={onValue(setJsonText)}
       />
       <p class={msg.tone}>{msg.text}</p>
       <div class="toolbar">
         <button
           class="ghost"
           type="button"
-          onClick={() => props.onDownload(`服事表設定_${props.year}.yaml`, props.yaml, 'text/yaml')}
+          onClick={() =>
+            props.onDownload(`服事表設定_${props.year}.json`, currentJson, 'application/json')
+          }
         >
-          下載 YAML
+          下載 JSON
         </button>
         <button class="ghost" type="button" onClick={() => void validate()}>
           檢查格式
@@ -435,8 +458,7 @@ function AdvancedYamlPanel(props: {
 export interface ConfigViewProps {
   year: number;
   version: number;
-  yaml: string;
-  config: FormConfig | null;
+  config: FormConfig;
   cells: SheetCell[];
   updatedAt: string;
   updatedBy: string | null;
@@ -449,13 +471,13 @@ export interface ConfigViewProps {
 
 export function ConfigView(props: ConfigViewProps) {
   const api = useApi();
-  const { year, version, yaml, config: c, cells, isAdmin } = props;
+  const { year, version, config: cfg, cells, isAdmin } = props;
   const advanced = (
-    <AdvancedYamlPanel
+    <AdvancedJsonPanel
       year={year}
       version={version}
-      yaml={yaml}
-      hasConfig={Boolean(c)}
+      config={cfg}
+      cells={cells}
       prepError={props.prepError}
       isAdmin={isAdmin}
       onDownload={props.onDownload}
@@ -463,18 +485,6 @@ export function ConfigView(props: ConfigViewProps) {
     />
   );
 
-  if (!c) {
-    return (
-      <div>
-        <p class="bad">
-          這一年的設定檔讀不懂，沒辦法用表單編輯。請管理員在「進階」修好後整份匯入。
-        </p>
-        {advanced}
-      </div>
-    );
-  }
-
-  const cfg = c;
   const roleNames = cfg.roles.map((r) => r.name);
   const roleOptions: Array<[string, string]> = roleNames.map((name) => [name, name]);
   const pending = cfg.rules.filter((r) => r.status === 'pending').length;
@@ -517,7 +527,7 @@ export function ConfigView(props: ConfigViewProps) {
   return (
     <div>
       <datalist id="people-list">
-        {allPeople(c).map((p) => (
+        {allPeople(cfg).map((p) => (
           <option key={p} value={p} />
         ))}
       </datalist>

@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { check, prepareSolve } from '../../src/schedule/pipeline';
-import { prepare } from '../../src/schedule/yaml';
+import { prepare } from './yaml-helper';
 import { cellKey } from '../../src/schedule/config';
 import type { Table } from '../../src/schedule/cells';
 import { report } from '../../src/schedule/check';

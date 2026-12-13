@@ -17,22 +17,32 @@ import {
   googleCalendarClient,
   refreshAccessToken,
 } from '../src/schedule-calendar/google';
+import type { FormConfig } from '../src/schedule/normalize';
 import { DEFAULT_SETTINGS } from '../src/settings';
 import { BASE, createUser, db, signInAs } from './helpers';
 
 // 只用假名字
-const YAML = `year: 2027
-roles:
-  - name: 司會
-    pool: [王小明, 李小華]
-  - name: 司琴
-    pool: [陳大文, 林美玲]
-events:
-  1/3: 新年主日
-extra_services:
-  - {date: 12/31, name: 年末禱告會, roles: [司琴], time: '19:30-21:00'}
-rules: []
-`;
+const CONFIG: FormConfig = {
+  year: 2027,
+  groups: [],
+  roles: [
+    { name: '司會', count: 1, input: false, weekly: true, pool: ['王小明', '李小華'], manual: [] },
+    { name: '司琴', count: 1, input: false, weekly: true, pool: ['陳大文', '林美玲'], manual: [] },
+  ],
+  events: [{ date: '2027-01-03', name: '新年主日' }],
+  unavailable: [],
+  extraServices: [
+    {
+      date: '2027-12-31',
+      name: '年末禱告會',
+      tags: [],
+      roles: ['司琴'],
+      needInput: [],
+      time: '19:30-21:00',
+    },
+  ],
+  rules: [],
+};
 const PLACE = '茄典教會, 826-47 高雄市梓官區茄苳里嘉展路 467 號';
 const ALL_DAY = { sundayTime: '', location: PLACE };
 const TIMED = { sundayTime: '09:50-11:30', location: '' };
@@ -79,7 +89,7 @@ async function setup() {
   await db().update(schema.users).set({ isAdmin: true }).where(eq(schema.users.id, admin.id));
   const cookie = await signInAs(admin.id);
   expect(
-    (await api('POST', '/api/schedules/years', { year: 2027, yaml: YAML }, cookie)).status,
+    (await api('POST', '/api/schedules/years', { year: 2027, config: CONFIG }, cookie)).status,
   ).toBe(201);
   const put = async (date: string, role: string, names: string[], expectNow: string[] = []) =>
     expect(
