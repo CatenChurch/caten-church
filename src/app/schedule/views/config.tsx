@@ -37,29 +37,59 @@ interface ValueField<T, K extends string, V> extends BaseField {
   set: (row: T, v: V) => void;
 }
 
-type Field<T> =
-  | (ValueField<T, 'text', string> & { placeholder?: string; datalist?: string })
-  | (ValueField<T, 'textarea', string> & { placeholder?: string })
-  | ValueField<T, 'date', string>
-  | (ValueField<T, 'number', number | null> & { placeholder?: string })
-  | ValueField<T, 'check', boolean>
-  | (ValueField<T, 'list', string[]> & { placeholder?: string; datalist?: string })
-  | (ValueField<T, 'select', string> & { options: Array<[string, string]> })
-  | (BaseField & { kind: 'rule'; getRow: (row: T) => RuleRow });
+interface TextField<T> extends ValueField<T, 'text', string> {
+  placeholder?: string;
+  datalist?: string;
+}
 
-const listOf = (s: string) => splitNames(s).filter((x, i, a) => a.indexOf(x) === i);
+interface TextareaField<T> extends ValueField<T, 'textarea', string> {
+  placeholder?: string;
+}
+
+type DateField<T> = ValueField<T, 'date', string>;
+
+interface NumberField<T> extends ValueField<T, 'number', number | null> {
+  placeholder?: string;
+}
+
+type CheckField<T> = ValueField<T, 'check', boolean>;
+
+interface ListFieldSpec<T> extends ValueField<T, 'list', string[]> {
+  placeholder?: string;
+  datalist?: string;
+}
+
+interface SelectField<T> extends ValueField<T, 'select', string> {
+  options: Array<[string, string]>;
+}
+
+interface RuleField<T> extends BaseField {
+  kind: 'rule';
+  getRow: (row: T) => RuleRow;
+}
+
+type Field<T> =
+  | TextField<T>
+  | TextareaField<T>
+  | DateField<T>
+  | NumberField<T>
+  | CheckField<T>
+  | ListFieldSpec<T>
+  | SelectField<T>
+  | RuleField<T>;
+
+const listOf = (s: string) => [...new Set(splitNames(s))];
 
 function isRuleStatus(v: string): v is RuleStatus {
   return v === 'active' || v === 'pending' || v === 'disabled';
 }
 
-function allPeople(c: FormConfig): string[] {
-  const names = new Set<string>();
-  for (const g of c.groups) g.members.forEach((m) => names.add(m));
-  for (const r of c.roles)
-    [...r.pool, ...r.manual].forEach((m) => !m.startsWith('group:') && names.add(m));
-  return [...names];
-}
+const allPeople = (c: FormConfig): string[] => [
+  ...new Set([
+    ...c.groups.flatMap((g) => g.members),
+    ...c.roles.flatMap((r) => [...r.pool, ...r.manual]).filter((m) => !m.startsWith('group:')),
+  ]),
+];
 
 function ListField(props: {
   initial: string[];
