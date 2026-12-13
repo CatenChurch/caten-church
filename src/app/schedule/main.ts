@@ -1713,11 +1713,20 @@ function viewConfig() {
     configSection<UnavailableRow>('unavailable', {
       title: '不能服事',
       intro:
-        '誰哪些時候不能服事。時間可以寫 Q2（整季）、3/7（某一天）、或 2027-07-01~2027-08-15（一段期間）。',
+        '誰哪些時候不能服事。時間可以寫 Q2（整季）、3月、3/7（某一天）、或 2027-07-01~2027-08-15（一段期間）。只知道哪些時候可以的同工，選「只可以」，其他日子就都不排；同一個人寫好幾筆「只可以」，每一筆的時間都可以。',
       addOnTop: true,
       open: true,
       fields: [
         { key: 'person', label: '誰', kind: 'text', placeholder: '名字' },
+        {
+          key: 'only',
+          label: '不能／只可以',
+          kind: 'select',
+          options: () => [
+            ['false', '不能'],
+            ['true', '只可以'],
+          ],
+        },
         {
           key: 'when',
           label: '什麼時候',
@@ -1726,7 +1735,7 @@ function viewConfig() {
         },
         { key: 'note', label: '備註', kind: 'text', placeholder: '可不填' },
       ],
-      blank: () => ({ person: '', when: '', note: '' }),
+      blank: () => ({ person: '', when: '', only: false, note: '' }),
     }),
     configSection<EventRow>('events', {
       title: '行事曆',

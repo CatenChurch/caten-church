@@ -226,7 +226,10 @@ export const scheduleEvents = sqliteTable(
   (t) => [primaryKey({ columns: [t.year, t.date] })],
 );
 
-/** 不能服事：`when` is `Q2`, `3/7` or `2027-07-01~2027-08-15`. */
+/**
+ * 不能服事：`when` is `Q2`, `3/7` or `2027-07-01~2027-08-15`.
+ * `only` = 1 flips it: the person can serve only then (YAML `available_only`).
+ */
 export const scheduleUnavailable = sqliteTable(
   'schedule_unavailable',
   {
@@ -234,6 +237,7 @@ export const scheduleUnavailable = sqliteTable(
     year: yearRef(),
     person: text('person').notNull(),
     when: text('when').notNull(),
+    only: integer('only', { mode: 'boolean' }).notNull().default(false),
     note: text('note').notNull().default(''),
   },
   (t) => [index('schedule_unavailable_year').on(t.year)],

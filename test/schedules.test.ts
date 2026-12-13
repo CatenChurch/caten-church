@@ -342,14 +342,24 @@ describe('service schedules integration', () => {
     const unav = await apiReq(
       'PUT',
       '/api/schedules/years/2027/config/unavailable',
-      { items: [{ person: '王小明', when: 'Q2', note: '出國' }], version: y.version },
+      {
+        items: [
+          { person: '王小明', when: 'Q2', note: '出國' },
+          { person: '李小華', when: 'Q3', only: true, note: '' },
+        ],
+        version: y.version,
+      },
       schedCookie,
     );
     expect(unav.status).toBe(200);
     y = await load(schedCookie);
     expect(y.version).toBe(2);
-    expect(y.config.unavailable).toEqual([{ person: '王小明', when: 'Q2', note: '出國' }]);
+    expect(y.config.unavailable).toEqual([
+      { person: '王小明', when: 'Q2', only: false, note: '出國' },
+      { person: '李小華', when: 'Q3', only: true, note: '' },
+    ]);
     expect(y.yaml).toContain('王小明: [Q2]');
+    expect(y.yaml).toMatch(/available_only:\s*\n\s*李小華: \[Q3\]/);
 
     const events = await apiReq(
       'PUT',
