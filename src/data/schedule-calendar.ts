@@ -1,14 +1,12 @@
 // 服事表送到教會的 Google 行事曆：每場有人服事的聚會一個活動，用教會帳號邀請當天服事的同工。
 // 格式照之前手動發的邀請：標題「【服事】12/13 待降三／聖餐」、前一天下午 5 點提醒、不公開邀請名單。
-import { and, eq, gte, isNotNull } from 'drizzle-orm';
+import { and, eq, gte } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import {
   googleCalendarAuth,
-  profiles,
   scheduleCalendarEvents,
   scheduleCalendarSync,
   scheduleYears,
-  users,
 } from '../db/schema';
 import {
   type CalendarClient,
@@ -17,6 +15,7 @@ import {
 } from '../schedule-calendar/google';
 import type { Settings } from '../settings';
 import { addDays } from '../schedule/config';
+import { directoryEmails } from './schedule-directory';
 import { loadPublicYear, type PublicScheduleData, taipeiTodayYmd } from './schedules';
 
 const TZ = 'Asia/Taipei';
@@ -45,26 +44,6 @@ export function parseTimeRange(v: string): [string, string] | null {
 const toMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 
 type Service = PublicScheduleData['services'][number];
-
-/** 會員資料的姓名 → 帳號 email。同名的人分不出是誰，就不邀請。 */
-export async function memberEmails(d1: D1Database): Promise<Map<string, string>> {
-  const rows = await drizzle(d1)
-    .select({ name: profiles.name, email: users.email })
-    .from(profiles)
-    .innerJoin(users, eq(users.id, profiles.userId))
-    .where(and(isNotNull(profiles.name), isNotNull(users.email)));
-  const map = new Map<string, string>();
-  const dup = new Set<string>();
-  for (const r of rows) {
-    const name = r.name!.trim();
-    const email = r.email!.trim().toLowerCase();
-    if (!name || !email || email.endsWith('@local')) continue;
-    if (map.has(name) && map.get(name) !== email) dup.add(name);
-    map.set(name, email);
-  }
-  for (const n of dup) map.delete(n);
-  return map;
-}
 
 /** 一場聚會的活動；沒有人服事就是 null。找不到 email 的名字放進 missing。 */
 export function eventFor(
@@ -154,7 +133,10 @@ export async function syncScheduleCalendar(
     const years = (await db.select({ year: scheduleYears.year }).from(scheduleYears)).map(
       (r) => r.year,
     );
-    const [data, emails] = await Promise.all([loadPublicYear(d1, years, year), memberEmails(d1)]);
+    const [data, emails] = await Promise.all([
+      loadPublicYear(d1, years, year),
+      directoryEmails(d1),
+    ]);
     const wanted = new Map<string, { event: CalendarEvent; hash: string }>();
     for (const svc of data?.services ?? []) {
       if (svc.date < from) continue;

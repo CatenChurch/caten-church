@@ -155,6 +155,17 @@ export const scheduleMembers = sqliteTable('schedule_members', {
 });
 
 /**
+ * 服事人員信箱對照表（跨年度共用）：服事表上的人名 → 接收行事曆邀請與比對「我的服事」的 Email。
+ * 獨立於全站會員表（profiles + users），避免同名誤寄或強迫每位同工都註冊官網。
+ */
+export const scheduleDirectory = sqliteTable('schedule_directory', {
+  name: text('name').primaryKey(),
+  email: text('email').notNull().default(''),
+  updatedAt: text('updated_at').notNull().default(now),
+  updatedBy: text('updated_by'),
+});
+
+/**
  * One row per year; `version` guards concurrent config edits.
  * The `schedule_*` tables below are the single source of truth for schedule configuration.
  */

@@ -19,6 +19,7 @@ import {
 } from '../data/schedules';
 import { listChanges } from '../data/schedule-changes';
 import { createYear, getYearRow, listYears, loadYear, saveForm } from '../data/schedule-config';
+import { listDirectory, memberEmailHints, saveDirectory } from '../data/schedule-directory';
 import { readCells, replaceFixed, saveFixed, writeCells } from '../data/schedule-sheet';
 import { label } from '../schedule/config';
 import {
@@ -40,6 +41,7 @@ import {
   type Me,
   PatchCellsBodySchema,
   ProposeRuleBodySchema,
+  SaveDirectoryBodySchema,
   SaveFixedBodySchema,
   SaveSectionBodySchema,
   type YearData,
@@ -415,6 +417,28 @@ schedulesApi.get('/years/:year/changes', async (c) => {
     rows.map((r) => r.who),
   );
   return c.json(rows.map((r) => ({ ...r, who: who.get(r.who) ?? r.who })));
+});
+
+// --- Schedule Directory (人名 ↔ Email) ---
+
+schedulesApi.get('/directory', async (c) => {
+  await requireActor(c);
+  const [entries, memberHints] = await Promise.all([
+    listDirectory(c.env.DB),
+    memberEmailHints(c.env.DB),
+  ]);
+  return c.json({ entries, memberHints });
+});
+
+schedulesApi.put('/directory', async (c) => {
+  const actor = await requireActor(c);
+  const b = await readBody(c, SaveDirectoryBodySchema, '人員信箱的格式不對');
+  try {
+    const entries = await saveDirectory(c.env.DB, b.entries, actor.email);
+    return c.json({ ok: true, entries });
+  } catch (e) {
+    throw new ApiError(400, e instanceof Error ? e.message : String(e));
+  }
 });
 
 // --- Schedule Members ---

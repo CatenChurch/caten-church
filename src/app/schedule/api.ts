@@ -4,12 +4,15 @@ import {
   type CalendarStatus,
   type CellPatch,
   type ChangeRow,
+  type DirectoryEntry,
+  type DirectoryResponse,
   type Me,
   type Member,
   type YearData,
   type YearSummary,
   parseCalendarStatus,
   parseChanges,
+  parseDirectory,
   parseMe,
   parseMembers,
   parseRuleCreated,
@@ -76,6 +79,8 @@ export interface ScheduleApi {
   listMembers: () => Promise<Member[]>;
   inviteMember: (form: { email: string; name: string; role: string }) => Promise<void>;
   removeMember: (email: string) => Promise<void>;
+  getDirectory: () => Promise<DirectoryResponse>;
+  saveDirectory: (entries: DirectoryEntry[]) => Promise<void>;
   listChanges: (year: number) => Promise<ChangeRow[]>;
   getCalendar: (year: number) => Promise<CalendarStatus>;
   syncCalendar: (year: number) => Promise<CalendarStatus>;
@@ -113,6 +118,10 @@ export function createScheduleApi(request: JsonRequester = requestJson): Schedul
     },
     removeMember: async (email) => {
       await request('DELETE', `/members/${encodeURIComponent(email)}`);
+    },
+    getDirectory: async () => parseDirectory(await request('GET', '/directory')),
+    saveDirectory: async (entries) => {
+      await request('PUT', '/directory', { entries });
     },
     listChanges: async (year) => parseChanges(await request('GET', `/years/${year}/changes`)),
     getCalendar: async (year) =>

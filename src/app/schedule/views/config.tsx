@@ -27,6 +27,7 @@ import {
   UNAVAILABLE_FIELDS,
   fixedFields,
 } from './config-fields';
+import { DirectorySection } from './directory';
 import { RuleParams } from './rule-params';
 
 const listOf = (s: string) => [...new Set(splitNames(s))];
@@ -532,7 +533,7 @@ export function ConfigView(props: ConfigViewProps) {
         ))}
       </datalist>
       <p class="muted">
-        設定分成下面幾區，每區改完按該區的「儲存」。排班者可以改「不能服事」「行事曆」「指定格子」「規則」；其他區只有管理員可以改。
+        設定分成下面幾區，每區改完按該區的「儲存」。排班者可以改「不能服事」「行事曆」「指定格子」「規則」「人員信箱」；其他區只有管理員可以改。
       </p>
       {pending ? <p class="flash">有 {pending} 條提出的規則待處理，見「規則」。</p> : null}
 
@@ -614,6 +615,8 @@ export function ConfigView(props: ConfigViewProps) {
         fields: EXTRA_SERVICE_FIELDS,
         blank: () => ({ date: '', name: '', tags: [], roles: [], needInput: [], time: '' }),
       })}
+
+      <DirectorySection knownPeople={allPeople(cfg)} onSaved={props.onSaved} />
 
       {advanced}
       <p class="muted">
