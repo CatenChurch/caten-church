@@ -5,9 +5,11 @@ import writeXlsxFile from 'write-excel-file/browser';
 import { type Service, cellKey, label, serviceQuarter, splitNames } from '../../schedule/config';
 import { type Grid, type ImportDiff, diffImport, parseCsv } from './importer';
 import { fmtTime } from './time';
-import { yamlForYear } from './year';
 import { ApiError, api } from './api';
+import { type ChangeRow, mountChanges } from './views/changes';
 import { mountMembers } from './views/members';
+import { mountNewYear } from './views/new-year';
+import { mountCheck, mountReport } from './views/report';
 import { mountRuleParams } from './views/rule-params';
 import { ask, tell } from './dialog';
 import {
@@ -161,14 +163,7 @@ const state = {
     invited_by: string;
     created_at: string;
   }>,
-  changes: [] as Array<{
-    id: number;
-    at: string;
-    who: string;
-    action: string;
-    summary: string;
-    detail: string;
-  }>,
+  changes: [] as ChangeRow[],
   flash: '' as string,
   fatal: '' as string,
   /** Google 行事曆邀請狀態；後台沒連結教會帳號時 enabled 是 false */
@@ -389,93 +384,9 @@ async function failWrite(e: unknown) {
 
 // ---------- 報告 ----------
 function reportView(rep: Report) {
-  return h(
-    'div',
-    { class: 'report' },
-    h(
-      'p',
-      { class: rep.hardFails ? 'bad' : 'good' },
-      rep.hardFails
-        ? `❌ 有 ${rep.hardFails} 條「一定要」的規則沒做到`
-        : '✅「一定要」的規則全部做到',
-      rep.softFails ? `；⚠️ 有 ${rep.softFails} 條「盡量」的沒做到` : '；「盡量」的也都做到',
-      rep.general.length ? `；另外有 ${rep.general.length} 個要注意的地方` : '',
-    ),
-    h(
-      'ul',
-      { class: 'rules' },
-      rep.results.map((r) =>
-        h(
-          'li',
-          { class: r.icon === '❌' ? 'bad' : r.icon === '⚠️' ? 'warn' : '' },
-          h(
-            'details',
-            { open: r.icon === '❌' ? true : undefined },
-            h(
-              'summary',
-              {},
-              `${r.icon} 【${r.rule.id}】${r.hard ? '' : '（盡量）'}${r.rule.text || r.rule.type}`,
-            ),
-            r.problems.length || r.info.length
-              ? h(
-                  'ul',
-                  {},
-                  r.problems.map((p) => h('li', {}, p)),
-                  r.info.map((i) => h('li', { class: 'muted' }, i)),
-                )
-              : null,
-          ),
-        ),
-      ),
-    ),
-    rep.general.length || rep.warnings.length
-      ? [
-          h('h3', {}, '其他要注意的'),
-          h(
-            'ul',
-            {},
-            [...rep.warnings, ...rep.general].map((g) => h('li', {}, g)),
-          ),
-        ]
-      : null,
-    h(
-      'details',
-      {},
-      h('summary', {}, '每人每季服事次數'),
-      h(
-        'div',
-        { class: 'grid-wrap' },
-        h(
-          'table',
-          { class: 'stats' },
-          h(
-            'tr',
-            {},
-            h('th', {}, '姓名'),
-            rep.quarters.map((q) => h('th', {}, q)),
-            h('th', {}, '合計'),
-          ),
-          rep.stats.map((s) =>
-            h(
-              'tr',
-              {},
-              h('td', {}, s.name),
-              rep.quarters.map((q) => h('td', {}, s.byQuarter[q])),
-              h('td', {}, s.total),
-            ),
-          ),
-        ),
-      ),
-    ),
-    h(
-      'button',
-      {
-        class: 'ghost',
-        onclick: () => download(`${state.year}服事表報告.md`, rep.markdown, 'text/markdown'),
-      },
-      '下載報告（Markdown）',
-    ),
-  );
+  const el = h('div');
+  mountReport(el, { year: state.year!, report: rep, onDownload: download });
+  return el;
 }
 
 function download(name: string, content: BlobPart, type: string) {
@@ -1217,14 +1128,9 @@ function viewCheck() {
       state.table,
       `# ${state.year} 服事表檢查（表上現在的內容）\n`,
     );
-  return [
-    h(
-      'p',
-      { class: 'muted' },
-      '逐條檢查表上現在的內容（不管是程式排的還是人手改的）。檢查的程式跟排班的程式是分開寫的，才抓得到排班的錯。',
-    ),
-    reportView(state.checkReport),
-  ];
+  const el = h('div');
+  mountCheck(el, { year: state.year!, report: state.checkReport, onDownload: download });
+  return el;
 }
 
 // ---------- 設定（表單） ----------
@@ -1848,131 +1754,23 @@ function viewMembers() {
 }
 
 function viewChanges() {
-  return h(
-    'div',
-    { class: 'table-wrap' },
-    h(
-      'table',
-      { class: 'list' },
-      h('tr', {}, h('th', {}, '時間'), h('th', {}, '誰'), h('th', {}, '做了什麼')),
-      state.changes.map((c) =>
-        h(
-          'tr',
-          {},
-          h('td', { class: 'nowrap' }, fmtTime(c.at)),
-          h('td', {}, c.who),
-          h(
-            'td',
-            {},
-            c.detail
-              ? h('details', {}, h('summary', {}, c.summary), h('pre', {}, prettyDetail(c)))
-              : c.summary,
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-function prettyDetail(c: { action: string; detail: string }) {
-  if (c.action !== 'cells') return c.detail;
-  try {
-    return (
-      JSON.parse(c.detail) as Array<{ date: string; role: string; from: string[]; to: string[] }>
-    )
-      .map(
-        (x) =>
-          `${label(x.date)} ${x.role}：${x.from.join('、') || '空白'} → ${x.to.join('、') || '空白'}`,
-      )
-      .join('\n');
-  } catch {
-    return c.detail;
-  }
-}
-
-/** 建立年度時預設的年份：明年；明年已經有了就用今年（例如年底補排今年的年末禱告會）；都有了就接在最後一年後面。 */
-function defaultNewYear() {
-  const have = new Set(state.years.map((y) => y.year));
-  const thisYear = new Date().getFullYear();
-  if (!have.has(thisYear + 1)) return thisYear + 1;
-  if (!have.has(thisYear)) return thisYear;
-  return Math.max(...have) + 1;
+  const el = h('div');
+  mountChanges(el, { year: state.year, initial: state.changes });
+  return el;
 }
 
 function viewNewYear() {
-  const year = h('input', {
-    id: 'new-year-input',
-    class: 'field-year',
-    type: 'number',
-    value: defaultNewYear(),
-  }) as HTMLInputElement;
-  const ta = h('textarea', {
-    id: 'new-year-yaml',
-    rows: 14,
-    placeholder: '貼上該年度的設定檔（YAML）',
-    spellcheck: 'false',
-  }) as HTMLTextAreaElement;
-  return h(
-    'div',
-    { class: 'panel' },
-    h('h2', {}, '建立新的一年'),
-    state.me?.role !== 'admin'
-      ? h('p', { class: 'muted' }, '還沒有任何一年的資料，請教會管理員建立。')
-      : h(
-          'div',
-          { class: 'form-stack' },
-          h(
-            'div',
-            { class: 'field-group' },
-            h('label', { class: 'field-label', for: 'new-year-input' }, '年份'),
-            year,
-          ),
-          h(
-            'div',
-            { class: 'field-group' },
-            h('label', { class: 'field-label', for: 'new-year-yaml' }, '設定檔（YAML）'),
-            h(
-              'p',
-              { class: 'muted' },
-              '貼上包含人員、崗位、規則與聚會日期的 YAML 設定檔，建立後就能開始排班與編輯。',
-            ),
-            state.data?.yaml
-              ? h(
-                  'button',
-                  {
-                    type: 'button',
-                    onclick: () => {
-                      // 指定格子是那一年的日期，不帶到新的一年
-                      const c = state.data!.config;
-                      ta.value = yamlForYear(c ? toYaml(c) : state.data!.yaml, Number(year.value));
-                    },
-                  },
-                  `複製 ${state.year} 年的設定`,
-                )
-              : null,
-            ta,
-          ),
-          h(
-            'div',
-            { class: 'form-actions' },
-            h(
-              'button',
-              {
-                class: 'primary',
-                onclick: async () => {
-                  try {
-                    await api('POST', '/years', { year: Number(year.value), yaml: ta.value });
-                    location.search = `?year=${year.value}`;
-                  } catch (e) {
-                    tell((e as Error).message);
-                  }
-                },
-              },
-              '建立年度',
-            ),
-          ),
-        ),
-  );
+  const el = h('div');
+  const d = state.data;
+  // 指定格子是那一年的日期，不帶到新的一年
+  const copyFrom =
+    d?.yaml && state.year ? { year: state.year, yaml: d.config ? toYaml(d.config) : d.yaml } : null;
+  mountNewYear(el, {
+    isAdmin: state.me?.role === 'admin',
+    existingYears: state.years.map((y) => y.year),
+    copyFrom,
+  });
+  return el;
 }
 
 const VIEWS: Array<[string, string, () => Child]> = [
