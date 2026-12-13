@@ -18,8 +18,11 @@ import {
   type ParamField,
 } from '../../../schedule/rule-form';
 import { splitNames } from '../../../schedule/config';
+import { errorMessage } from '../api';
+import { isRecord, onValue } from '../dom';
 
 type Params = Record<string, unknown>;
+const PAIR_IDX: readonly (0 | 1)[] = [0, 1];
 
 export const RULE_TYPE_NAME: Record<string, string> = {
   note: '備註（不影響排班）',
@@ -69,16 +72,15 @@ export function RuleParams(props: Props) {
   const setExtra = (text: string) => {
     setExtraText(text);
     try {
-      const parsed = text.trim() ? yamlLoad(text) : {};
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
-        throw new Error('要寫成「欄位: 值」的格式');
+      const parsed: unknown = text.trim() ? yamlLoad(text) : {};
+      if (!isRecord(parsed)) throw new Error('要寫成「欄位: 值」的格式');
       const keys = formKeys(type);
       const kept: Params = {};
       for (const [k, v] of Object.entries(params)) if (keys.has(k)) kept[k] = v;
-      write({ ...kept, ...(parsed as Params) });
+      write({ ...kept, ...parsed });
       props.onBad('');
     } catch (err) {
-      props.onBad(`其他寫法看不懂：${(err as Error).message.split('\n')[0]}`);
+      props.onBad(`其他寫法看不懂：${errorMessage(err).split('\n')[0]}`);
     }
   };
 
@@ -87,11 +89,7 @@ export function RuleParams(props: Props) {
     <div class="rule-form">
       <label class="cfg-field">
         <span class="cfg-label">種類</span>
-        <select
-          aria-label="種類"
-          disabled={!editable}
-          onChange={(e: Event) => changeTo((e.target as HTMLSelectElement).value)}
-        >
+        <select aria-label="種類" disabled={!editable} onChange={onValue(changeTo)}>
           {Object.entries(RULE_TYPE_NAME).map(([v, t]) => (
             <option value={v} selected={v === type}>
               {t}
@@ -127,7 +125,7 @@ export function RuleParams(props: Props) {
           disabled={!editable}
           aria-label="其他寫法"
           value={extraText}
-          onInput={(e: Event) => setExtra((e.target as HTMLTextAreaElement).value)}
+          onInput={onValue(setExtra)}
         />
       </label>
     </div>
@@ -171,11 +169,7 @@ function Widget({ field: f, value, editable, onChange }: InputProps) {
       );
     case 'per':
       return (
-        <select
-          aria-label={f.label}
-          disabled={disabled}
-          onChange={(e: Event) => onChange((e.target as HTMLSelectElement).value)}
-        >
+        <select aria-label={f.label} disabled={disabled} onChange={onValue(onChange)}>
           <option value="" selected={!value}>
             預設（{PER_NAME[f.fallback ?? 'year']}）
           </option>
@@ -196,10 +190,7 @@ function Widget({ field: f, value, editable, onChange }: InputProps) {
           disabled={disabled}
           placeholder={f.fallback ? `預設 ${f.fallback}` : '可不填'}
           value={value === undefined || value === null ? '' : String(value)}
-          onInput={(e: Event) => {
-            const s = (e.target as HTMLInputElement).value;
-            onChange(s === '' ? null : parseInt(s, 10));
-          }}
+          onInput={onValue((s) => onChange(s === '' ? null : parseInt(s, 10)))}
         />
       );
     case 'bool':
@@ -207,10 +198,7 @@ function Widget({ field: f, value, editable, onChange }: InputProps) {
         <select
           aria-label={f.label}
           disabled={disabled}
-          onChange={(e: Event) => {
-            const s = (e.target as HTMLSelectElement).value;
-            onChange(s === '' ? null : s === 'true');
-          }}
+          onChange={onValue((s) => onChange(s === '' ? null : s === 'true'))}
         >
           <option value="" selected={value === undefined || value === null}>
             {f.fallback ? `預設（${f.fallback === 'true' ? '是' : '否'}）` : '不限'}
@@ -252,11 +240,10 @@ function ListInput(props: {
       list={props.list}
       placeholder="用「、」分開"
       value={text}
-      onInput={(e: Event) => {
-        const s = (e.target as HTMLInputElement).value;
+      onInput={onValue((s) => {
         setText(s);
         props.onChange(listOf(s));
-      }}
+      })}
     />
   );
 }
@@ -268,7 +255,7 @@ interface SubProps {
 }
 
 function CondInput({ value, disabled, onChange }: SubProps) {
-  const cond = (value && typeof value === 'object' ? value : {}) as Params;
+  const cond: Params = isRecord(value) ? value : {};
   return (
     <div class="rule-sub rule-cond">
       {COND_FIELDS.map((f) => (
@@ -289,7 +276,7 @@ interface Slot {
   people: string[];
 }
 const slotOf = (x: unknown): Slot => {
-  const o = (x && typeof x === 'object' ? x : {}) as Params;
+  const o: Params = isRecord(x) ? x : {};
   return {
     role: asStrings(o.role).filter((r) => r !== '*'),
     people: asStrings('person' in o ? o.person : o.people),
@@ -355,7 +342,7 @@ function SlotsInput({ value, disabled, onChange, fixed }: SubProps & { fixed?: n
 }
 
 function PoolInput({ value, disabled, onChange }: SubProps) {
-  const obj = (value && typeof value === 'object' && !Array.isArray(value) ? value : {}) as Params;
+  const obj: Params = isRecord(value) ? value : {};
   const [rows, setRows] = useState(
     Object.entries(obj).map(([role, ps]) => ({ role, people: asStrings(ps) })),
   );
@@ -374,13 +361,9 @@ function PoolInput({ value, disabled, onChange }: SubProps) {
             list="role-list"
             disabled={disabled}
             value={r.role}
-            onInput={(e: Event) =>
-              save(
-                rows.map((x, j) =>
-                  j === i ? { ...x, role: (e.target as HTMLInputElement).value.trim() } : x,
-                ),
-              )
-            }
+            onInput={onValue((v) =>
+              save(rows.map((x, j) => (j === i ? { ...x, role: v.trim() } : x))),
+            )}
           />
           <ListInput
             value={r.people}
@@ -422,18 +405,18 @@ function RolePairsInput({ value, disabled, onChange }: SubProps) {
     onChange(next.filter((p) => p[0] && p[1]));
   };
   const edit = (i: number, k: 0 | 1, v: string) =>
-    save(rows.map((p, j) => (j === i ? (k === 0 ? [v, p[1]!] : [p[0]!, v]) : p)));
+    save(rows.map((p, j) => (j === i ? (k === 0 ? [v, p[1] ?? ''] : [p[0] ?? '', v]) : p)));
   return (
     <div class="rule-sub">
       {rows.map((p, i) => (
         <div class="rule-line">
-          {([0, 1] as const).map((k) => (
+          {PAIR_IDX.map((k) => (
             <input
               aria-label={k === 0 ? '崗位' : '可以兼的崗位'}
               list="role-list"
               disabled={disabled}
               value={p[k]}
-              onInput={(e: Event) => edit(i, k, (e.target as HTMLInputElement).value.trim())}
+              onInput={onValue((v) => edit(i, k, v.trim()))}
             />
           ))}
           {disabled ? null : (

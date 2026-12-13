@@ -1,8 +1,9 @@
 /** @jsxImportSource hono/jsx/dom */
 // 「成員」頁：第一個改成元件的頁面（spike）。資料和畫面狀態都在元件裡，改動只重畫這一頁。
 import { render, useEffect, useState } from 'hono/jsx/dom';
-import { api } from '../api';
+import { api, errorMessage } from '../api';
 import { ask, tell } from '../dialog';
+import { onValue } from '../dom';
 
 export interface Member {
   email: string;
@@ -30,7 +31,7 @@ export function Members(props: Props) {
   const [form, setForm] = useState({ email: '', name: '', role: 'scheduler' });
   const reload = async () => setMembers(await api<Member[]>('GET', '/members'));
   useEffect(() => {
-    if (!props.initial.length) reload().catch((e) => tell((e as Error).message));
+    if (!props.initial.length) reload().catch((e) => tell(errorMessage(e)));
   }, []);
 
   const invite = async (e: Event) => {
@@ -41,7 +42,7 @@ export function Members(props: Props) {
       props.onFlash(`已邀請 ${form.email}`);
       setForm({ email: '', name: '', role: form.role });
     } catch (err) {
-      await tell((err as Error).message);
+      await tell(errorMessage(err));
     }
   };
   const remove = async (email: string) => {
@@ -50,11 +51,10 @@ export function Members(props: Props) {
       await api('DELETE', `/members/${encodeURIComponent(email)}`);
       await reload();
     } catch (err) {
-      await tell((err as Error).message);
+      await tell(errorMessage(err));
     }
   };
-  const field = (key: keyof typeof form) => (e: Event) =>
-    setForm({ ...form, [key]: (e.target as HTMLInputElement).value });
+  const field = (key: keyof typeof form) => onValue((v) => setForm({ ...form, [key]: v }));
 
   return (
     <div>
