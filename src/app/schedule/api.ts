@@ -1,4 +1,6 @@
 // 工作台呼叫 /api/schedules/* 的小工具。錯誤一律丟 ApiError，409 代表別人同時改過。
+import { isRecord } from './dom';
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -17,12 +19,11 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
     headers: body ? { 'content-type': 'application/json' } : {},
     body: body ? JSON.stringify(body) : undefined,
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok)
-    throw new ApiError(
-      res.status,
-      (data as { error?: string }).error ?? `出錯了（${res.status}）`,
-      data as Record<string, unknown>,
-    );
+  const data: unknown = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const obj = isRecord(data) ? data : {};
+    const msg = typeof obj.error === 'string' ? obj.error : `出錯了（${res.status}）`;
+    throw new ApiError(res.status, msg, obj);
+  }
   return data as T;
 }
