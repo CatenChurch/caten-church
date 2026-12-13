@@ -7,7 +7,7 @@ import type { CalendarStatus } from '../../../schedule/api-types';
 import type { Table } from '../../../schedule/cells';
 import { type Service, cellKey, label } from '../../../schedule/config';
 import { type Prepared, orphanCells } from '../../../schedule/pipeline';
-import { ApiError, errorMessage, useApi } from '../api';
+import { ApiError, errorMessage, useApi, useErrorHandler, useRunAction } from '../api';
 import { ask, tell } from '../dialog';
 import { type Grid, type ImportDiff, diffImport, parseCsv } from '../importer';
 import { fmtTime } from '../time';
@@ -32,7 +32,6 @@ export interface TableViewProps {
   onCalendarChange: (cal: CalendarStatus | null) => void;
   onCellSaved: (date: string, role: string, next: string[], flash: string) => void;
   onReloadYear: () => Promise<Table>;
-  onFailWrite: (err: unknown) => Promise<void>;
 }
 
 function quarterRows(prep: Prepared, table: Table, q: number): string[][] {
@@ -63,6 +62,7 @@ interface CalendarBarProps {
 
 function CalendarBar({ year, calendar, onCalendarChange, onFlash }: CalendarBarProps) {
   const api = useApi();
+  const run = useRunAction();
   const [busy, setBusy] = useState(false);
   if (!calendar?.enabled) return null;
 
@@ -79,13 +79,12 @@ function CalendarBar({ year, calendar, onCalendarChange, onFlash }: CalendarBarP
     if (!(await ask(msg))) return;
     setBusy(true);
     try {
-      const next = await api.syncCalendar(year);
+      const next = await run(() => api.syncCalendar(year));
+      if (!next) return;
       onCalendarChange(next);
       onFlash(
         next.error ? `發送失敗：${next.error}` : `已發送到 Google 行事曆：${next.summary ?? ''}`,
       );
-    } catch (e) {
-      await tell(errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -190,6 +189,8 @@ function ImportPanel({ imp, onToggleClearBlanks, onSubmit, onCancel }: ImportPan
 
 export function TableView(props: TableViewProps) {
   const api = useApi();
+  const run = useRunAction();
+  const onError = useErrorHandler();
   const { year, prep, table } = props;
   const [quarter, setQuarter] = useState(props.quarter);
   const [calendar, setCalendar] = useState(props.calendar);
@@ -273,7 +274,7 @@ export function TableView(props: TableViewProps) {
       props.onFlash(`已匯入 ${changes.length} 格`);
     } catch (e) {
       if (!(e instanceof ApiError && e.status === 409)) {
-        await props.onFailWrite(e);
+        await onError(e);
         return;
       }
       await tell(`${e.message}\n\n已經重新載入，請再確認一次預覽。`);
@@ -290,18 +291,18 @@ export function TableView(props: TableViewProps) {
   };
 
   const saveCell = async (s: Service, role: string, from: string[], next: string[]) => {
-    try {
+    const ok = await run(async () => {
       await api.patchCells(year, {
         changes: [
           { date: s.date, role, names: next, expect: table.get(cellKey(s.date, role)) ?? [] },
         ],
         summary: `${label(s.date)} ${role}：${from.join('、') || '空白'} → ${next.join('、') || '空白'}`,
       });
-      props.onCellSaved(s.date, role, next, `已存：${label(s.date)} ${role}`);
-      setVersion((v) => v + 1);
-    } catch (e) {
-      await props.onFailWrite(e);
-    }
+      return true;
+    });
+    if (!ok) return;
+    props.onCellSaved(s.date, role, next, `已存：${label(s.date)} ${role}`);
+    setVersion((v) => v + 1);
   };
 
   const orphan = orphanCells(prep, table);

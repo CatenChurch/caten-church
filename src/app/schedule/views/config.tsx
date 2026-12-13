@@ -11,7 +11,7 @@ import {
 } from '../../../schedule/normalize';
 import { prepare } from '../../../schedule/pipeline';
 import { type SheetCell, fixedOf } from '../../../schedule/sheet';
-import { ApiError, errorMessage, useApi } from '../api';
+import { ApiError, errorMessage, useApi, useErrorHandler, useRunAction } from '../api';
 import { ask } from '../dialog';
 import { onChecked, onValue } from '../dom';
 import { fmtTime } from '../time';
@@ -175,10 +175,10 @@ interface SectionEditorProps<T> {
   canEdit: boolean;
   save: (draft: T[]) => Promise<void>;
   onSaved: (flash: string) => Promise<void>;
-  onFailWrite: (err: unknown) => Promise<void>;
 }
 
 function SectionEditor<T>(props: SectionEditorProps<T>) {
+  const onError = useErrorHandler();
   const { year, title, intro, fields, roles, canEdit } = props;
   const nextUid = useRef(0);
   const wrap = (items: T[]) =>
@@ -220,7 +220,7 @@ function SectionEditor<T>(props: SectionEditorProps<T>) {
     } catch (e) {
       setSaving(false);
       if (e instanceof ApiError && e.status === 409) {
-        await props.onFailWrite(e);
+        await onError(e);
         return;
       }
       setMsg({ text: errorMessage(e), bad: true });
@@ -360,9 +360,9 @@ function AdvancedYamlPanel(props: {
   isAdmin: boolean;
   onDownload: (name: string, content: BlobPart, type: string) => void;
   onImported: (flash: string) => Promise<void>;
-  onFailWrite: (err: unknown) => Promise<void>;
 }) {
   const api = useApi();
+  const run = useRunAction();
   const [yaml, setYaml] = useState(props.yaml);
   const [msg, setMsg] = useState<{ text: string; tone: 'muted' | 'good' | 'bad' }>({
     text: props.prepError ? `目前的設定有問題：${props.prepError}` : '',
@@ -386,12 +386,10 @@ function AdvancedYamlPanel(props: {
   const save = async () => {
     if (!validate()) return;
     if (!(await ask('整份匯入會換掉上面各區的全部設定和指定格子，確定嗎？'))) return;
-    try {
+    await run(async () => {
       await api.importConfig(props.year, yaml, props.version, '匯入整份設定檔');
       await props.onImported('設定已匯入');
-    } catch (e) {
-      await props.onFailWrite(e);
-    }
+    });
   };
 
   return (
@@ -447,7 +445,6 @@ export interface ConfigViewProps {
   isAdmin: boolean;
   onDownload: (name: string, content: BlobPart, type: string) => void;
   onSaved: (flash: string) => Promise<void>;
-  onFailWrite: (err: unknown) => Promise<void>;
 }
 
 export function ConfigView(props: ConfigViewProps) {
@@ -463,7 +460,6 @@ export function ConfigView(props: ConfigViewProps) {
       isAdmin={isAdmin}
       onDownload={props.onDownload}
       onImported={props.onSaved}
-      onFailWrite={props.onFailWrite}
     />
   );
 
@@ -512,7 +508,6 @@ export function ConfigView(props: ConfigViewProps) {
           await api.saveSection(year, section, draft, version);
         }}
         onSaved={props.onSaved}
-        onFailWrite={props.onFailWrite}
       />
     );
   }
@@ -561,7 +556,6 @@ export function ConfigView(props: ConfigViewProps) {
           await api.saveFixed(year, draft, fixedRows);
         }}
         onSaved={props.onSaved}
-        onFailWrite={props.onFailWrite}
         fields={fixedFields(roleOptions)}
         blank={() => ({
           date: '',

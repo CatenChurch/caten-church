@@ -2,8 +2,8 @@
 // 「成員」頁：第一個改成元件的頁面（spike）。資料和畫面狀態都在元件裡，改動只重畫這一頁。
 import { useEffect, useState } from 'hono/jsx/dom';
 import type { Member } from '../../../schedule/api-types';
-import { errorMessage, useApi } from '../api';
-import { ask, tell } from '../dialog';
+import { useApi, useRunAction } from '../api';
+import { ask } from '../dialog';
 import { onValue } from '../dom';
 
 const ROLE_NAME: Record<string, string> = { admin: '管理員', scheduler: '排班者' };
@@ -15,32 +15,31 @@ interface Props {
 
 export function Members(props: Props) {
   const api = useApi();
+  const run = useRunAction();
   const [members, setMembers] = useState<Member[]>([]);
   const [form, setForm] = useState({ email: '', name: '', role: 'scheduler' });
   const reload = async () => setMembers(await api.listMembers());
   useEffect(() => {
-    reload().catch((e) => tell(errorMessage(e)));
+    void run(reload);
   }, []);
 
   const invite = async (e: Event) => {
     e.preventDefault();
-    try {
+    const ok = await run(async () => {
       await api.inviteMember(form);
       await reload();
-      props.onFlash(`已邀請 ${form.email}`);
-      setForm({ email: '', name: '', role: form.role });
-    } catch (err) {
-      await tell(errorMessage(err));
-    }
+      return true;
+    });
+    if (!ok) return;
+    props.onFlash(`已邀請 ${form.email}`);
+    setForm({ email: '', name: '', role: form.role });
   };
   const remove = async (email: string) => {
     if (!(await ask(`要移除 ${email} 嗎？`, { ok: '移除' }))) return;
-    try {
+    await run(async () => {
       await api.removeMember(email);
       await reload();
-    } catch (err) {
-      await tell(errorMessage(err));
-    }
+    });
   };
   const field = (key: keyof typeof form) => onValue((v) => setForm({ ...form, [key]: v }));
 
