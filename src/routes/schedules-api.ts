@@ -34,6 +34,7 @@ import {
   toYaml,
   validateForm,
 } from '../schedule/normalize';
+import type { CellPatch, Me, YearData } from '../schedule/api-types';
 import { fixedOf } from '../schedule/sheet';
 
 /** RESTful JSON API for the service schedule workbench (`/api/schedules/*`). */
@@ -63,6 +64,8 @@ function parseYear(raw: string): number {
   return y;
 }
 
+const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
 /** 讀匯入或建立年度用的整份 YAML：設定和指定格子。格式不對就回 400。 */
 function parseImport(text: string, year: number): { form: FormConfig; fixed: FixedRow[] } {
   if (typeof text !== 'string') throw new ApiError(400, '缺少設定檔內容');
@@ -78,7 +81,7 @@ function parseImport(text: string, year: number): { form: FormConfig; fixed: Fix
     );
     return { form, fixed };
   } catch (e) {
-    throw new ApiError(400, `設定檔有問題：${(e as Error).message}`);
+    throw new ApiError(400, `設定檔有問題：${errMsg(e)}`);
   }
 }
 
@@ -150,7 +153,8 @@ schedulesApi.use('*', async (c, next) => {
 
 schedulesApi.get('/me', async (c) => {
   const actor = await requireActor(c);
-  return c.json({ email: actor.email, name: actor.name, role: actor.role });
+  const body: Me = { email: actor.email, name: actor.name, role: actor.role };
+  return c.json(body);
 });
 
 // --- Years ---
@@ -179,7 +183,7 @@ schedulesApi.get('/years/:year', async (c) => {
   const cells = await readCells(c.env.DB, year);
   const who = await displayActors(c.env.DB, [y.updatedBy]);
 
-  return c.json({
+  const body: YearData = {
     year,
     /** plugin 格式的整份設定，含指定格子；讀不懂的舊資料原樣給，讓管理員修 */
     yaml: form ? toYaml(form, fixedOf(cells)) : y.configYaml,
@@ -196,7 +200,8 @@ schedulesApi.get('/years/:year', async (c) => {
       updated_at: r.updatedAt,
       updated_by: r.updatedBy,
     })),
-  });
+  };
+  return c.json(body);
 });
 
 /** 進階：整份 YAML 匯入（管理員）。資料表跟著換成這份的內容，`fixed:` 換掉服事表上的指定格子。 */
@@ -226,9 +231,9 @@ schedulesApi.put('/years/:year/config', async (c) => {
 schedulesApi.put('/years/:year/config/:section', async (c) => {
   const actor = await requireActor(c);
   const year = parseYear(c.req.param('year'));
-  const section = c.req.param('section') as Section;
-  if (!SECTIONS.includes(section)) throw new ApiError(404, '沒有這個設定區塊');
-  if (!(SCHEDULER_SECTIONS as readonly string[]).includes(section)) requireAdmin(actor);
+  const section = SECTIONS.find((s) => s === c.req.param('section'));
+  if (!section) throw new ApiError(404, '沒有這個設定區塊');
+  if (!SCHEDULER_SECTIONS.some((s) => s === section)) requireAdmin(actor);
   const b = await readJson<{ items: unknown; version: number; summary?: string }>(c);
 
   const { form } = await loadForm(c, year);
@@ -238,7 +243,7 @@ schedulesApi.put('/years/:year/config/:section', async (c) => {
     next = { ...form, [section]: coerceSection(section, b.items, year) };
     validateForm(next);
   } catch (e) {
-    throw new ApiError(400, `${SECTION_NAME[section]}有問題：${(e as Error).message}`);
+    throw new ApiError(400, `${SECTION_NAME[section]}有問題：${errMsg(e)}`);
   }
   const version = await saveOrConflict(
     c,
@@ -292,7 +297,7 @@ schedulesApi.patch('/years/:year/cells', async (c) => {
   const { form } = await loadForm(c, year);
 
   const b = await readJson<{
-    changes: Array<{ date: string; role: string; names: string[]; expect: string[] }>;
+    changes: CellPatch[];
     summary?: string;
     action?: 'cells' | 'solve';
     report?: string;
@@ -360,7 +365,7 @@ schedulesApi.put('/years/:year/fixed', async (c) => {
     items = coerceFixed(b.items, year, roles);
     expect = coerceFixed(b.expect ?? [], year, roles);
   } catch (e) {
-    throw new ApiError(400, `指定格子有問題：${(e as Error).message}`);
+    throw new ApiError(400, `指定格子有問題：${errMsg(e)}`);
   }
 
   const res = await saveFixed(c.env.DB, year, items, expect, actor.email, b.summary?.slice(0, 200));
