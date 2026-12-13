@@ -10,6 +10,7 @@ import { DEFAULT_SETTINGS, SETTING_GROUPS, type SettingKey } from '../settings';
 import { Page, Pagination } from '../views/layout';
 import { IMAGE_SETTINGS, registerImageRoutes } from './admin-images';
 import { registerAlbumRoutes } from './admin-albums';
+import { registerCalendarRoutes } from './admin-calendar';
 import { registerMemberRoutes } from './admin-members';
 
 /** Everything under /admin is for administrators only. */
@@ -64,6 +65,7 @@ admin.get('/', (c) =>
           ['週報', '/admin/weeklies', 'bi-newspaper'],
           ['相簿', '/admin/albums', 'bi-images'],
           ['排服事表', '/schedules/manage', 'bi-calendar2-week'],
+          ['Google 行事曆', '/admin/calendar', 'bi-calendar-check'],
           ['站台設定', '/admin/settings', 'bi-gear'],
         ].map(([label, href, icon]) => (
           <div class="col">
@@ -81,6 +83,7 @@ admin.get('/', (c) =>
 registerMemberRoutes(admin, adminPage);
 registerImageRoutes(admin);
 registerAlbumRoutes(admin, adminPage);
+registerCalendarRoutes(admin, adminPage);
 
 // --- Weeklies ---
 

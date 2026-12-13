@@ -344,5 +344,19 @@ export const scheduleCalendarSync = sqliteTable('schedule_calendar_sync', {
   summary: text('summary').notNull(),
   /** 這次沒做完的筆數（每次最多呼叫 40 次 API） */
   pending: integer('pending').notNull().default(0),
+  /** 找不到 email、沒寄到邀請的名字（JSON 陣列） */
+  missing: text('missing'),
   error: text('error'),
+});
+
+/**
+ * 教會 Google 帳號（catenforjesus）授權官網寫入行事曆並寄邀請。只有一列（id = 1）。
+ * refresh token 只有後台「連結 Google 行事曆」寫入，畫面上不會顯示。
+ */
+export const googleCalendarAuth = sqliteTable('google_calendar_auth', {
+  id: integer('id').primaryKey(),
+  email: text('email').notNull(),
+  refreshToken: text('refresh_token').notNull(),
+  connectedAt: text('connected_at').notNull().default(now),
+  connectedBy: integer('connected_by').references(() => users.id, { onDelete: 'set null' }),
 });

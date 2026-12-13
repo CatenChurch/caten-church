@@ -161,12 +161,14 @@ const state = {
   }>,
   flash: '' as string,
   fatal: '' as string,
-  /** Google 行事曆同步狀態；沒設定時 enabled 是 false */
+  /** Google 行事曆邀請狀態；後台沒連結教會帳號時 enabled 是 false */
   calendar: null as null | {
     enabled: boolean;
+    account: string | null;
     syncedAt: string | null;
     summary: string | null;
     pending: number;
+    missing: string[];
     error: string | null;
   },
   calendarBusy: false,
@@ -520,14 +522,18 @@ async function exportXlsx() {
 
 // ---------- Google 行事曆 ----------
 async function syncCalendarNow() {
+  const msg =
+    '要用教會帳號把今天以後的服事送到 Google 行事曆嗎？\n' +
+    '新排到的同工會收到邀請，有改動的會收到更新通知，被拿掉的會收到取消通知；沒改的不會再寄。';
+  if (!confirm(msg)) return;
   state.calendarBusy = true;
   render();
   try {
     state.calendar = await api('POST', `/years/${state.year}/calendar/sync`);
     setFlash(
       state.calendar?.error
-        ? `同步失敗：${state.calendar.error}`
-        : `已同步到 Google 行事曆：${state.calendar?.summary ?? ''}`,
+        ? `發送失敗：${state.calendar.error}`
+        : `已發送到 Google 行事曆：${state.calendar?.summary ?? ''}`,
     );
   } catch (e) {
     alert((e as Error).message);
@@ -540,19 +546,30 @@ function calendarBar() {
   const cal = state.calendar;
   if (!cal?.enabled) return null;
   const status = cal.error
-    ? `上次同步失敗：${cal.error}`
+    ? `上次發送失敗：${cal.error}`
     : cal.syncedAt
-      ? `上次同步 ${fmtTime(cal.syncedAt)}（${cal.summary}${cal.pending ? `，還有 ${cal.pending} 場沒同步完` : ''}）`
-      : '還沒同步過';
+      ? `上次發送 ${fmtTime(cal.syncedAt)}（${cal.summary}${cal.pending ? `，還有 ${cal.pending} 場沒送完，請再按一次` : ''}）`
+      : '還沒發送過';
   return h(
-    'p',
-    { class: cal.error ? 'warn' : 'muted' },
-    `Google 行事曆：存檔後會自動同步。${status} `,
+    'div',
+    {},
     h(
-      'button',
-      { class: 'ghost', onclick: syncCalendarNow, disabled: state.calendarBusy || undefined },
-      state.calendarBusy ? '同步中…' : '立即同步',
+      'p',
+      { class: cal.error || cal.pending ? 'warn' : 'muted' },
+      `服事邀請（${cal.account}）：排好後按一次就會寄給同工。${status} `,
+      h(
+        'button',
+        { class: 'ghost', onclick: syncCalendarNow, disabled: state.calendarBusy || undefined },
+        state.calendarBusy ? '發送中…' : '發送到行事曆',
+      ),
     ),
+    cal.missing.length
+      ? h(
+          'p',
+          { class: 'warn' },
+          `這些名字對不到會員 email，不會收到邀請：${cal.missing.join('、')}`,
+        )
+      : null,
   );
 }
 

@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest';
 import * as schema from '../src/db/schema';
 import {
   MAX_CALLS_PER_SYNC,
+  calendarClientFromEnv,
   calendarStatus,
+  memberEmails,
   parseTimeRange,
   syncScheduleCalendar,
 } from '../src/data/schedule-calendar';
@@ -13,8 +15,9 @@ import {
   type CalendarClient,
   type CalendarEvent,
   googleCalendarClient,
-  serviceAccountToken,
+  refreshAccessToken,
 } from '../src/schedule-calendar/google';
+import { DEFAULT_SETTINGS } from '../src/settings';
 import { BASE, createUser, db, signInAs } from './helpers';
 
 // 只用假名字
@@ -30,8 +33,10 @@ extra_services:
   - {date: 12/31, name: 年末禱告會, roles: [司琴]}
 rules: []
 `;
-const SETTINGS = { sundayTime: '09:50-11:30', extraTime: '19:30-21:00' };
+const ALL_DAY = { sundayTime: '', extraTime: '' };
+const TIMED = { sundayTime: '09:50-11:30', extraTime: '19:30-21:00' };
 const NOW = new Date('2026-12-12T04:00:00Z');
+const OAUTH = { clientId: 'cid', clientSecret: 'secret' };
 
 function fakeClient() {
   const events = new Map<string, CalendarEvent>();
@@ -94,53 +99,118 @@ describe('parseTimeRange', () => {
     expect(parseTimeRange('09:50-11:30')).toEqual(['09:50', '11:30']);
     expect(parseTimeRange(' 9:50 ～ 11:30 ')).toEqual(['09:50', '11:30']);
     expect(parseTimeRange('11:30-09:50')).toBeNull();
-    expect(parseTimeRange('上午')).toBeNull();
+    expect(parseTimeRange('')).toBeNull();
+  });
+});
+
+describe('memberEmails', () => {
+  it('maps profile names to emails and drops names shared by two people', async () => {
+    await createUser('王小明');
+    await createUser('李小華');
+    const [other] = await db()
+      .insert(schema.users)
+      .values({ email: 'other@example.com' })
+      .returning();
+    await db().insert(schema.profiles).values({ userId: other!.id, name: '李小華' });
+    const map = await memberEmails(env.DB);
+    expect(map.get('王小明')).toBe('王小明@example.com');
+    expect(map.has('李小華')).toBe(false);
   });
 });
 
 describe('syncScheduleCalendar', () => {
-  it('creates one event per service with people, then only touches what changed', async () => {
+  it('invites the people serving, like the invitations sent by hand', async () => {
     const { put } = await setup();
+    await createUser('王小明');
+    await createUser('陳大文');
     await put('2027-01-03', '司會', ['王小明']);
     await put('2027-01-03', '司琴', ['陳大文', '林美玲']);
-    await put('2027-12-31', '司琴', ['林美玲']);
+    await put('2027-12-31', '司琴', ['陳大文']);
     const g = fakeClient();
 
-    const r1 = await syncScheduleCalendar(env.DB, 2027, g.client, SETTINGS, NOW);
-    expect(r1).toMatchObject({ inserted: 2, updated: 0, removed: 0, pending: 0, error: null });
+    const r = await syncScheduleCalendar(env.DB, 2027, g.client, ALL_DAY, NOW);
+    expect(r).toMatchObject({ inserted: 2, pending: 0, error: null, missing: ['林美玲'] });
     const [sunday, nye] = [...g.events.values()];
     expect(sunday).toMatchObject({
-      summary: '主日服事（新年主日）',
-      start: { dateTime: '2027-01-03T09:50:00', timeZone: 'Asia/Taipei' },
-      end: { dateTime: '2027-01-03T11:30:00', timeZone: 'Asia/Taipei' },
+      summary: '【服事】1/3 新年主日',
+      start: { date: '2027-01-03' },
+      end: { date: '2027-01-04' },
+      attendees: [{ email: '王小明@example.com' }, { email: '陳大文@example.com' }],
+      guestsCanSeeOtherGuests: false,
+      // 整天的活動：前一天 17:00＝當天 0 點往前 7 小時
+      reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 420 }] },
     });
     expect(sunday!.description).toContain('司會：王小明\n司琴：陳大文、林美玲');
-    expect(nye).toMatchObject({
-      summary: '年末禱告會',
-      start: { dateTime: '2027-12-31T19:30:00', timeZone: 'Asia/Taipei' },
+    expect(sunday!.description).toContain('若無法服事，請盡早告知並自行找人代班。');
+    expect(nye).toMatchObject({ summary: '【服事】12/31 年末禱告會' });
+
+    const status = await calendarStatus(env.DB, 2027, 'church@example.com');
+    expect(status).toMatchObject({
+      enabled: true,
+      account: 'church@example.com',
+      missing: ['林美玲'],
     });
+  });
+
+  it('uses the configured times and reminds at 17:00 the day before', async () => {
+    const { put } = await setup();
+    await put('2027-01-03', '司會', ['王小明']);
+    const g = fakeClient();
+    await syncScheduleCalendar(env.DB, 2027, g.client, TIMED, NOW);
+    const [ev] = [...g.events.values()];
+    expect(ev).toMatchObject({
+      start: { dateTime: '2027-01-03T09:50:00', timeZone: 'Asia/Taipei' },
+      end: { dateTime: '2027-01-03T11:30:00', timeZone: 'Asia/Taipei' },
+      reminders: { overrides: [{ minutes: 9 * 60 + 50 + 7 * 60 }] },
+    });
+  });
+
+  it('only touches what changed, so nobody gets the same invitation twice', async () => {
+    const { put } = await setup();
+    await createUser('王小明');
+    await put('2027-01-03', '司會', ['王小明']);
+    await put('2027-12-31', '司琴', ['林美玲']);
+    const g = fakeClient();
+    await syncScheduleCalendar(env.DB, 2027, g.client, ALL_DAY, NOW);
 
     g.calls.length = 0;
-    const r2 = await syncScheduleCalendar(env.DB, 2027, g.client, SETTINGS, NOW);
-    expect(r2).toMatchObject({ inserted: 0, updated: 0, removed: 0 });
+    const again = await syncScheduleCalendar(env.DB, 2027, g.client, ALL_DAY, NOW);
+    expect(again).toMatchObject({ inserted: 0, updated: 0, removed: 0 });
     expect(g.calls).toEqual([]);
 
+    // 補上 email 也算改動：更新活動，新加入的人才收到邀請
+    await createUser('林美玲');
     await put('2027-01-03', '司會', ['李小華'], ['王小明']);
-    await put('2027-12-31', '司琴', [], ['林美玲']);
-    const r3 = await syncScheduleCalendar(env.DB, 2027, g.client, SETTINGS, NOW);
-    expect(r3).toMatchObject({ inserted: 0, updated: 1, removed: 1 });
-    expect([...g.events.values()].map((e) => e.description.split('\n')[0])).toEqual([
-      '司會：李小華',
-    ]);
+    const r = await syncScheduleCalendar(env.DB, 2027, g.client, ALL_DAY, NOW);
+    expect(r).toMatchObject({ inserted: 0, updated: 2, removed: 0 });
 
-    // 有人在 Google 行事曆手動刪掉活動：下次同步重新建立
+    await put('2027-12-31', '司琴', [], ['林美玲']);
+    expect(await syncScheduleCalendar(env.DB, 2027, g.client, ALL_DAY, NOW)).toMatchObject({
+      removed: 1,
+    });
+
+    // 有人在 Google 行事曆手動刪掉活動：下次重新建立
     g.events.clear();
     await put('2027-01-03', '司會', ['王小明'], ['李小華']);
-    const r4 = await syncScheduleCalendar(env.DB, 2027, g.client, SETTINGS, NOW);
+    const r4 = await syncScheduleCalendar(env.DB, 2027, g.client, ALL_DAY, NOW);
     expect(r4).toMatchObject({ inserted: 1, updated: 0 });
+    expect((await calendarStatus(env.DB, 2027, 'x')).summary).toBe('新增 1、更新 0、取消 0');
+  });
 
-    const status = await calendarStatus(env.DB, 2027, true);
-    expect(status).toMatchObject({ enabled: true, summary: '新增 1、更新 0、刪除 0', error: null });
+  it('leaves past services alone', async () => {
+    const { put } = await setup();
+    await put('2027-01-03', '司會', ['王小明']);
+    await put('2027-02-07', '司會', ['王小明']);
+    const g = fakeClient();
+    const r = await syncScheduleCalendar(
+      env.DB,
+      2027,
+      g.client,
+      ALL_DAY,
+      new Date('2027-01-10T04:00:00Z'),
+    );
+    expect(r.inserted).toBe(1);
+    expect([...g.events.values()][0]!.summary).toBe('【服事】2/7');
   });
 
   it('stops after its API budget and leaves the rest pending', async () => {
@@ -160,17 +230,15 @@ describe('syncScheduleCalendar', () => {
     );
     expect(res.status).toBe(200);
     const g = fakeClient();
-    const r = await syncScheduleCalendar(env.DB, 2027, g.client, SETTINGS, NOW);
+    const r = await syncScheduleCalendar(env.DB, 2027, g.client, ALL_DAY, NOW);
     const budget = MAX_CALLS_PER_SYNC / 2;
     expect(r.inserted).toBe(budget);
     expect(r.pending).toBe(sundays.length - budget);
-    // 再按幾次「立即同步」就會做完
     let total = r.inserted;
     for (let i = 0; i < 5 && total < sundays.length; i++)
-      total += (await syncScheduleCalendar(env.DB, 2027, g.client, SETTINGS, NOW)).inserted;
+      total += (await syncScheduleCalendar(env.DB, 2027, g.client, ALL_DAY, NOW)).inserted;
     expect(total).toBe(sundays.length);
-    expect(g.events.size).toBe(sundays.length);
-    expect((await calendarStatus(env.DB, 2027, true)).pending).toBe(0);
+    expect((await calendarStatus(env.DB, 2027, 'x')).pending).toBe(0);
   });
 
   it('records the error when Google refuses', async () => {
@@ -183,12 +251,18 @@ describe('syncScheduleCalendar', () => {
       update: async () => true,
       remove: async () => {},
     };
-    const r = await syncScheduleCalendar(env.DB, 2027, broken, SETTINGS, NOW);
+    const r = await syncScheduleCalendar(env.DB, 2027, broken, ALL_DAY, NOW);
     expect(r.error).toContain('403');
-    expect((await calendarStatus(env.DB, 2027, true)).error).toContain('403');
+    expect((await calendarStatus(env.DB, 2027, 'x')).error).toContain('403');
   });
 
-  it('is off until both the calendar id and the key are set', async () => {
+  it('does not send anything when cells are saved', async () => {
+    const { put } = await setup();
+    await put('2027-01-03', '司會', ['王小明']);
+    expect(await db().select().from(schema.scheduleCalendarSync)).toEqual([]);
+  });
+
+  it('is off until the church account is connected', async () => {
     const { cookie } = await setup();
     const res = await exports.default.fetch(
       new Request(`${BASE}/api/schedules/years/2027/calendar`, { headers: { Cookie: cookie } }),
@@ -196,85 +270,75 @@ describe('syncScheduleCalendar', () => {
     expect(((await res.json()) as { enabled: boolean }).enabled).toBe(false);
     const sync = await api('POST', '/api/schedules/years/2027/calendar/sync', {}, cookie);
     expect(sync.status).toBe(400);
+
+    await db()
+      .insert(schema.googleCalendarAuth)
+      .values({ id: 1, email: 'church@example.com', refreshToken: 'rt' });
+    const cal = await calendarClientFromEnv(
+      { DB: env.DB, GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 's' },
+      { ...DEFAULT_SETTINGS },
+    );
+    expect(cal?.account).toBe('church@example.com');
   });
 });
 
-describe('google service account', () => {
-  async function testKey() {
-    const pair = (await crypto.subtle.generateKey(
-      {
-        name: 'RSASSA-PKCS1-v1_5',
-        modulusLength: 2048,
-        publicExponent: new Uint8Array([1, 0, 1]),
-        hash: 'SHA-256',
-      },
-      true,
-      ['sign', 'verify'],
-    )) as CryptoKeyPair;
-    const der = new Uint8Array(
-      (await crypto.subtle.exportKey('pkcs8', pair.privateKey)) as ArrayBuffer,
-    );
-    let bin = '';
-    for (const b of der) bin += String.fromCharCode(b);
-    const pem = `-----BEGIN PRIVATE KEY-----\n${btoa(bin).replace(/(.{64})/g, '$1\n')}\n-----END PRIVATE KEY-----\n`;
-    return { pair, sa: { client_email: 'sync@test.iam.gserviceaccount.com', private_key: pem } };
-  }
-
-  it('signs a JWT the token endpoint can verify', async () => {
-    const { pair, sa } = await testKey();
-    let assertion = '';
-    const fakeFetch = (async (_url: string, init: RequestInit) => {
-      assertion = new URLSearchParams(init.body as URLSearchParams).get('assertion')!;
-      return Response.json({ access_token: 'tok' });
-    }) as unknown as typeof fetch;
-    expect(await serviceAccountToken(sa, fakeFetch, Date.UTC(2026, 11, 12))).toBe('tok');
-    const [h, p, sig] = assertion.split('.');
-    const dec = (s: string) =>
-      Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
-    const ok = await crypto.subtle.verify(
-      'RSASSA-PKCS1-v1_5',
-      pair.publicKey,
-      dec(sig!),
-      new TextEncoder().encode(`${h}.${p}`),
-    );
-    expect(ok).toBe(true);
-    const claims = JSON.parse(new TextDecoder().decode(dec(p!)));
-    expect(claims).toMatchObject({
-      iss: sa.client_email,
-      scope: 'https://www.googleapis.com/auth/calendar.events',
-      aud: 'https://oauth2.googleapis.com/token',
-    });
-  });
-
-  it('calls the events API and treats a missing event as gone', async () => {
-    const { sa } = await testKey();
+describe('google calendar client', () => {
+  it('refreshes the token once and sends updates to guests', async () => {
     const seen: string[] = [];
     const fakeFetch = (async (url: string, init: RequestInit) => {
       seen.push(`${init.method} ${url}`);
-      if (url.includes('oauth2')) return Response.json({ access_token: 'tok' });
+      if (url.includes('oauth2')) {
+        const body = new URLSearchParams(init.body as URLSearchParams);
+        expect(body.get('refresh_token')).toBe('rt');
+        return Response.json({ access_token: 'tok' });
+      }
       if (init.method === 'POST') return Response.json({ id: 'new1' });
       if (init.method === 'PUT') return new Response('{}', { status: 404 });
       return new Response(null, { status: 410 });
     }) as unknown as typeof fetch;
-    const c = googleCalendarClient(JSON.stringify(sa), 'abc@group.calendar.google.com', fakeFetch);
-    const ev: CalendarEvent = {
-      summary: 's',
-      description: 'd',
-      status: 'confirmed',
-      start: { date: '2027-01-03' },
-      end: { date: '2027-01-04' },
-    };
+    const c = googleCalendarClient(OAUTH, 'rt', 'primary', fakeFetch);
+    const ev = { summary: 's' } as CalendarEvent;
     expect(await c.insert(ev)).toBe('new1');
     expect(await c.update('x', ev)).toBe(false);
     await c.remove('x');
     expect(seen.filter((s) => s.includes('oauth2'))).toHaveLength(1);
-    expect(seen[1]).toBe(
-      'POST https://www.googleapis.com/calendar/v3/calendars/abc%40group.calendar.google.com/events',
-    );
+    expect(seen.slice(1)).toEqual([
+      'POST https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=all',
+      'PUT https://www.googleapis.com/calendar/v3/calendars/primary/events/x?sendUpdates=all',
+      'DELETE https://www.googleapis.com/calendar/v3/calendars/primary/events/x?sendUpdates=all',
+    ]);
   });
 
-  it('reports a broken key as a sync error instead of crashing', async () => {
-    const c = googleCalendarClient('not json', 'cal');
-    await expect(c.insert({} as CalendarEvent)).rejects.toThrow('不是 JSON');
+  it('tells the admin to reconnect when the authorisation was revoked', async () => {
+    const fakeFetch = (async () =>
+      Response.json(
+        { error: 'invalid_grant', error_description: 'Token has been expired or revoked.' },
+        { status: 400 },
+      )) as unknown as typeof fetch;
+    await expect(refreshAccessToken(OAUTH, 'rt', fakeFetch)).rejects.toThrow('重新連結');
+  });
+});
+
+describe('admin calendar page', () => {
+  it('starts an offline consent flow for the church account', async () => {
+    const admin = await createUser('admin');
+    await db().update(schema.users).set({ isAdmin: true }).where(eq(schema.users.id, admin.id));
+    const cookie = await signInAs(admin.id);
+    const page = await exports.default.fetch(
+      new Request(`${BASE}/admin/calendar`, { headers: { Cookie: cookie } }),
+    );
+    expect(page.status).toBe(200);
+    const res = await exports.default.fetch(
+      new Request(`${BASE}/admin/calendar/connect`, {
+        headers: { Cookie: cookie },
+        redirect: 'manual',
+      }),
+    );
+    expect(res.status).toBe(302);
+    const url = new URL(res.headers.get('Location')!);
+    expect(url.searchParams.get('access_type')).toBe('offline');
+    expect(url.searchParams.get('prompt')).toBe('consent');
+    expect(url.searchParams.get('scope')).toContain('calendar.events');
+    expect(url.searchParams.get('redirect_uri')).toBe(`${BASE}/admin/calendar/callback`);
   });
 });

@@ -35,10 +35,11 @@ export const DEFAULT_SETTINGS = {
   tithingAccount: '00141211139150',
   /** Google Analytics measurement id; empty disables the tag. */
   gaMeasurementId: '',
-  /** 服事表同步的 Google 行事曆 ID；留空就不同步（另外要設 GOOGLE_SERVICE_ACCOUNT_JSON）。 */
+  /** 服事邀請寫進的 Google 行事曆 ID；留空＝後台連結的帳號的主要行事曆。 */
   scheduleCalendarId: '',
-  scheduleCalendarSundayTime: '09:50-11:30',
-  scheduleCalendarExtraTime: '19:30-21:00',
+  /** 留空就是整天的活動（跟之前手動發的邀請一樣）。 */
+  scheduleCalendarSundayTime: '',
+  scheduleCalendarExtraTime: '',
 } as const;
 
 export type SettingKey = keyof typeof DEFAULT_SETTINGS;
@@ -109,10 +110,10 @@ export const SETTING_GROUPS: {
     ],
   },
   {
-    title: '服事表同步 Google 行事曆',
-    note: '排班存檔後，自動把每場有人服事的聚會寫進這份行事曆。行事曆 ID 留空就不同步；另外要由資訊組設定服務帳戶金鑰（GOOGLE_SERVICE_ACCOUNT_JSON），並把行事曆分享給服務帳戶「變更活動」。時間格式例如 09:50-11:30，寫錯會改成整天的活動。',
+    title: '服事邀請（Google 行事曆）',
+    note: '先到後台「Google 行事曆」用教會帳號連結一次。排好服事表後，在工作台按「發送到行事曆」，就會用教會帳號邀請當天服事的同工（依會員資料的姓名對到 email）。行事曆 ID 留空＝教會帳號的主要行事曆。時間格式例如 09:50-11:30，留空或寫錯就是整天的活動。',
     fields: [
-      { key: 'scheduleCalendarId', label: '行事曆 ID（Google 行事曆設定 → 整合行事曆）' },
+      { key: 'scheduleCalendarId', label: '行事曆 ID（留空＝主要行事曆）' },
       { key: 'scheduleCalendarSundayTime', label: '主日服事時間' },
       { key: 'scheduleCalendarExtraTime', label: '特別聚會時間' },
     ],
