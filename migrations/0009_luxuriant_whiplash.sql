@@ -1,0 +1,1 @@
+ALTER TABLE `schedule_years` DROP COLUMN `config_yaml`;

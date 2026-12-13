@@ -516,14 +516,10 @@ describe('service schedules integration', () => {
     );
   });
 
-  it('keeps the settings only in the tables: no YAML is stored when creating or saving', async () => {
+  it('serves events and services directly from the normalized tables', async () => {
     const admin = await createAdmin('pastor');
     const cookie = await signInAs(admin.id);
     await apiReq('POST', '/api/schedules/years', { year: 2027, config: SAMPLE_CONFIG }, cookie);
-    const stored = async () =>
-      (await db().select().from(schema.scheduleYears).where(eq(schema.scheduleYears.year, 2027)))[0]
-        ?.configYaml;
-    expect(await stored()).toBe('');
     const res = await apiReq(
       'PUT',
       '/api/schedules/years/2027/config/events',
@@ -531,8 +527,7 @@ describe('service schedules integration', () => {
       cookie,
     );
     expect(res.status).toBe(200);
-    expect(await stored()).toBe('');
-    // 公開頁照樣從資料表組出聚會和行事曆
+    // 公開頁直接從資料表組出聚會和行事曆
     const pub = await loadPublicSchedule(env.DB, 2027);
     expect(pub?.services.find((s) => s.date === '2027-03-28')?.tags).toEqual(['復活節']);
   });
