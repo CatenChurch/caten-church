@@ -1,0 +1,1 @@
+ALTER TABLE `schedule_extra_services` ADD `time` text DEFAULT '' NOT NULL;

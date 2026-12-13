@@ -120,6 +120,8 @@ export interface PublicScheduleData {
     tags: string[];
     /** 特別聚會（不是主日） */
     extra: boolean;
+    /** 特別聚會的時間，例如 `19:30-21:00`；空字串＝沒填 */
+    time: string;
     quarter: number;
     cells: Record<string, string[]>;
   }>;
@@ -261,6 +263,7 @@ export async function loadPublicYear(
         name: s.name,
         tags: s.tags.filter((t) => t && t !== s.name),
         extra: s.extra,
+        time: s.time ?? '',
         quarter: serviceQuarter(s),
         cells,
       };
@@ -286,6 +289,7 @@ export async function loadPublicYear(
       name: '',
       tags: [],
       extra: new Date(`${date}T00:00:00Z`).getUTCDay() !== 0,
+      time: '',
       quarter: Math.floor((month - 1) / 3) + 1,
       cells,
     };

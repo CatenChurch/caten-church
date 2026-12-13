@@ -9,6 +9,7 @@ const API = 'https://www.googleapis.com/calendar/v3';
 export interface CalendarEvent {
   summary: string;
   description: string;
+  location?: string;
   /** Always `confirmed`, so updating an event someone deleted by hand brings it back. */
   status: 'confirmed';
   start: { dateTime: string; timeZone: string } | { date: string };

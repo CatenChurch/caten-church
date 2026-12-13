@@ -261,6 +261,8 @@ export const scheduleExtraServices = sqliteTable(
     tags: text('tags').notNull().default('[]'),
     roles: text('roles').notNull(),
     needInput: text('need_input').notNull().default('[]'),
+    /** `19:30-21:00`；空字串＝整天 */
+    time: text('time').notNull().default(''),
   },
   (t) => [primaryKey({ columns: [t.year, t.date] })],
 );

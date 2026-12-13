@@ -30,11 +30,12 @@ roles:
 events:
   1/3: 新年主日
 extra_services:
-  - {date: 12/31, name: 年末禱告會, roles: [司琴]}
+  - {date: 12/31, name: 年末禱告會, roles: [司琴], time: '19:30-21:00'}
 rules: []
 `;
-const ALL_DAY = { sundayTime: '', extraTime: '' };
-const TIMED = { sundayTime: '09:50-11:30', extraTime: '19:30-21:00' };
+const PLACE = '茄典教會, 826-47 高雄市梓官區茄苳里嘉展路 467 號';
+const ALL_DAY = { sundayTime: '', location: PLACE };
+const TIMED = { sundayTime: '09:50-11:30', location: '' };
 const NOW = new Date('2026-12-12T04:00:00Z');
 const OAUTH = { clientId: 'cid', clientSecret: 'secret' };
 
@@ -133,6 +134,7 @@ describe('syncScheduleCalendar', () => {
     const [sunday, nye] = [...g.events.values()];
     expect(sunday).toMatchObject({
       summary: '【服事】1/3 新年主日',
+      location: PLACE,
       start: { date: '2027-01-03' },
       end: { date: '2027-01-04' },
       attendees: [{ email: '王小明@example.com' }, { email: '陳大文@example.com' }],
@@ -162,6 +164,18 @@ describe('syncScheduleCalendar', () => {
       start: { dateTime: '2027-01-03T09:50:00', timeZone: 'Asia/Taipei' },
       end: { dateTime: '2027-01-03T11:30:00', timeZone: 'Asia/Taipei' },
       reminders: { overrides: [{ minutes: 9 * 60 + 50 + 7 * 60 }] },
+    });
+    expect(ev!.location).toBeUndefined();
+  });
+
+  it("uses each special service's own time, all day when it has none", async () => {
+    const { put } = await setup();
+    await put('2027-12-31', '司琴', ['陳大文']);
+    const g = fakeClient();
+    await syncScheduleCalendar(env.DB, 2027, g.client, TIMED, NOW);
+    expect([...g.events.values()][0]).toMatchObject({
+      start: { dateTime: '2027-12-31T19:30:00', timeZone: 'Asia/Taipei' },
+      end: { dateTime: '2027-12-31T21:00:00', timeZone: 'Asia/Taipei' },
     });
   });
 

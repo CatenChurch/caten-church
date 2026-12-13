@@ -27,7 +27,8 @@ const REMIND_AT_MINUTES = 17 * 60;
 
 export interface CalendarSettings {
   sundayTime: string;
-  extraTime: string;
+  /** 活動地點，例如「茄典教會, 826-47 高雄市…」；空白就不填。 */
+  location: string;
 }
 
 /** `09:50-11:30` → 開始、結束；空白或寫錯就回 null（整天的活動）。 */
@@ -84,7 +85,8 @@ export function eventFor(
       else missing.add(name.trim());
     }
   const what = [svc.extra ? svc.name || '特別聚會' : '', ...svc.tags].filter(Boolean);
-  const range = parseTimeRange(svc.extra ? s.extraTime : s.sundayTime);
+  // 特別聚會每次時間不同，寫在服事表設定的「特別聚會」裡
+  const range = parseTimeRange(svc.extra ? svc.time : s.sundayTime);
   const [start, end] = range
     ? [
         { dateTime: `${svc.date}T${range[0]}:00`, timeZone: TZ },
@@ -98,6 +100,7 @@ export function eventFor(
     description:
       `${lines.join('\n')}\n\n若無法服事，請盡早告知並自行找人代班。\n` +
       '服事表：https://caten-church.org/schedules',
+    ...(s.location.trim() ? { location: s.location.trim() } : {}),
     status: 'confirmed',
     start,
     end,
@@ -299,5 +302,5 @@ export async function calendarClientFromEnv(
 
 export const calendarSettings = (s: Settings): CalendarSettings => ({
   sundayTime: s.scheduleCalendarSundayTime,
-  extraTime: s.scheduleCalendarExtraTime,
+  location: [s.siteName, s.address].filter((v) => v.trim()).join(', '),
 });

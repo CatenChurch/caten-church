@@ -107,7 +107,7 @@ pnpm run deploy
 1. 在 Google 登入用的那個 OAuth 用戶端所在的 Google Cloud 專案啟用 Google Calendar API。
 2. 那個 OAuth 用戶端的「已授權的重新導向 URI」加入 `https://<網域>/admin/calendar/callback`。OAuth 同意畫面若還在「測試」狀態，建議發布為正式版：測試狀態的授權 7 天就會失效；正式版沒送審時，連結會看到「Google 尚未驗證這個應用程式」，按「進階」繼續即可。
 3. 用教會帳號登入官網的管理員帳號，到後台 →「Google 行事曆」→「用教會 Google 帳號連結」，同意「查看及編輯所有日曆中的活動」。
-4. （選用）後台 → 站台設定 →「服事邀請」：行事曆 ID 留空＝教會帳號的主要行事曆；主日和特別聚會時間留空就是整天的活動。
+4. （選用）後台 → 站台設定 →「服事邀請」：行事曆 ID 留空＝教會帳號的主要行事曆；主日時間留空就是整天的活動。特別聚會每次時間不同，在服事表設定的「特別聚會」各自填，不填就是整天。活動地點用站名＋地址。
 5. 同工要在會員資料填好跟服事表一樣的姓名、用有 email 的帳號登入過，才收得到邀請；對不到的名字會列在工作台上。一次最多送 20 場，沒送完的再按一次。
 
 寄信改用 Cloudflare Email Sending（`wrangler email sending enable caten-church.org` 與 `wrangler.jsonc` 的 `send_email` binding），不需額外金鑰；Workers Free 方案下，新增管理員時需一併將其信箱加入 Cloudflare Email Routing 目的地地址並完成驗證。

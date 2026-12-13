@@ -103,6 +103,7 @@ export async function readForm(d1: D1Database, year: number): Promise<FormConfig
       tags: parseList(x.tags),
       roles: parseList(x.roles),
       needInput: parseList(x.needInput),
+      time: x.time,
     })),
     rules: rules.map((r) => ({
       id: r.id,
@@ -184,13 +185,14 @@ function replaceRows(d1: D1Database, f: FormConfig, guard: { sql: string; args: 
   );
   insert(
     'schedule_extra_services',
-    ['date', 'name', 'tags', 'roles', 'need_input'],
+    ['date', 'name', 'tags', 'roles', 'need_input', 'time'],
     f.extraServices.map((x) => [
       x.date,
       x.name,
       JSON.stringify(x.tags),
       JSON.stringify(x.roles),
       JSON.stringify(x.needInput),
+      x.time,
     ]),
   );
   insert(
