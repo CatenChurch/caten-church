@@ -242,35 +242,40 @@ schedules.get('/manage', async (c) => {
 
   // Authorized workbench shell: static assets live under /schedules/assets/* (zero Worker CPU).
   return c.html(
-    <html lang="zh-Hant-TW">
-      <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>茄典教會服事表｜排班工作台</title>
-        <meta name="theme-color" content="#9c3d2e" />
-        <link rel="icon" type="image/png" href="/brand.png" />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
-        <link
-          rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700&display=swap"
-        />
-        <script>
-          {raw(
-            'try { var t = localStorage.getItem("service-schedule-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}',
-          )}
-        </script>
-        <meta name="color-scheme" content="light dark" />
-        <link rel="stylesheet" href="/schedules/style.css" />
-        <script type="module" src="/schedules/assets/app.js"></script>
-      </head>
-      <body>
-        <div id="app">
-          <p class="muted" style="padding:16px">
-            載入中…
-          </p>
-        </div>
-      </body>
-    </html>,
+    <>
+      {raw('<!DOCTYPE html>')}
+      <html lang="zh-Hant-TW">
+        <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1" />
+          <title>茄典教會服事表｜排班工作台</title>
+          <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f5ef" />
+          <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1e1715" />
+          <link rel="icon" type="image/png" href="/brand.png" />
+          <link rel="preconnect" href="https://fonts.googleapis.com" />
+          <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+          <link
+            rel="stylesheet"
+            href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700&display=swap"
+          />
+          {/* 一開始就決定 data-theme（手動選的優先，否則跟系統），CSS 只要寫一份深色 token；系統切換時跟著換 */}
+          <script>
+            {raw(
+              '(function () { var d = document.documentElement, m = matchMedia("(prefers-color-scheme: dark)"); function apply() { var t; try { t = localStorage.getItem("service-schedule-theme"); } catch (e) {} d.dataset.theme = t === "light" || t === "dark" ? t : m.matches ? "dark" : "light"; } apply(); m.addEventListener("change", apply); })();',
+            )}
+          </script>
+          <meta name="color-scheme" content="light dark" />
+          <link rel="stylesheet" href="/schedules/style.css" />
+          <script type="module" src="/schedules/assets/app.js"></script>
+        </head>
+        <body>
+          <div id="app">
+            <p class="muted" style="padding:16px">
+              載入中…
+            </p>
+          </div>
+        </body>
+      </html>
+    </>,
   );
 });

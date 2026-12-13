@@ -758,6 +758,7 @@ a {
 }
 .empty-state i {
   font-size: 2rem;
+  line-height: 1;
   color: var(--gold);
   display: block;
   margin-bottom: 0.5rem;
