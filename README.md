@@ -48,6 +48,7 @@ pnpm format
 - [x] 主日服事表與排班工作台（2026-12-07 併入主站，取代獨立 `serve.caten-church.org`）：公開服事表 `/schedules`、會員中心「我的服事」`/account/schedules`、排班工作台 `/schedules/manage` 與 RESTful API `/api/schedules/*`（瀏覽器 Web Worker 跑 HiGHS 排班，共用主站 Google／LINE 登入）
 - [x] 服事表發送 Google 行事曆邀請（教會帳號 OAuth 授權；工作台按「發送到行事曆」才寄，只送有改動的，見下方設定步驟）
 - [x] 排班設定改成分區表單（不能服事、行事曆、指定格子、規則、群組、崗位、特別聚會），存在 `schedule_*` 資料表；排班者可以改不能服事／行事曆／指定格子，任何成員可以用中文提出規則（待處理），YAML 改為自動產生、保留在「進階」匯出入
+- [x] 指定格子併進服事表：每一格只存一份（`schedule_cells`），指定格子是 `locked` 的格子，只能在「設定 → 指定格子」改；工作台、檢查、公開頁、我的服事和行事曆都讀同一份，不再各自判斷誰優先
 - [ ] 相簿 `/albums`（PR 審核中）：只列出 Google 相簿的分享連結並自動抓封面，照片仍放在 Google 相簿。後台 `/admin/albums` 會在活動滿一個月時提醒到 Google 相簿關閉「協作」，關閉後按「已鎖定」記錄。Google 已停止開放相簿分享 API，所以關閉協作只能手動做
 - [x] `sitemap.xml`、`robots.txt`、Google Search Console 驗證網址
 - [x] 正式的 D1 與 R2（亞太區）

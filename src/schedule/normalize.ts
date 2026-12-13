@@ -1,6 +1,8 @@
-// 設定的「表單格式」：人員群組、崗位、行事曆、指定格子、不能服事、特別聚會、規則各自一張清單。
+// 設定的「表單格式」：人員群組、崗位、行事曆、不能服事、特別聚會、規則各自一張清單。
 // 資料庫照這個格式一筆一筆存（見 src/db/schema.ts 的 schedule_* 資料表），畫面也照這個格式做表單。
 // 排班、檢查、公開服事表仍然讀 YAML：每次存檔都用 toYaml() 從表單格式產生 schedule_years.config_yaml。
+// 指定格子不是設定，是服事表上鎖住的格子（schedule_cells.locked），見 sheet.ts；
+// 只有 YAML 匯出入（plugin 的格式）時才以 `fixed:` 出現，這裡負責讀寫那一段。
 // 前端和後端共用這支檔案，所以不能用到 Node 或 Workers 才有的東西。
 import { dump as yamlDump, load as yamlLoad } from 'js-yaml';
 import { type DateStr, label, loadYaml, parseDate, parseDates, splitNames } from './config';
@@ -66,19 +68,17 @@ export interface FormConfig {
   groups: GroupRow[];
   roles: RoleRow[];
   events: EventRow[];
-  fixed: FixedRow[];
   unavailable: UnavailableRow[];
   extraServices: ExtraServiceRow[];
   rules: RuleRow[];
 }
 
 /** 排班者可以改的區塊；其餘只有管理員可以改。 */
-export const SCHEDULER_SECTIONS = ['events', 'fixed', 'unavailable'] as const;
+export const SCHEDULER_SECTIONS = ['events', 'unavailable'] as const;
 export const SECTIONS = [
   'groups',
   'roles',
   'events',
-  'fixed',
   'unavailable',
   'extraServices',
   'rules',
@@ -139,13 +139,6 @@ export function fromRaw(raw: Record<string, any>): FormConfig {
     name: (Array.isArray(v) ? v.map(String) : [String(v)]).join('/'),
   }));
 
-  const fixed: FixedRow[] = [];
-  for (const [k, cells] of Object.entries(raw.fixed ?? {})) {
-    const date = parseDate(k, year);
-    for (const [role, names] of Object.entries((cells as Record<string, unknown>) ?? {}))
-      fixed.push({ date, role, names: splitNames(names) });
-  }
-
   const unavailable: UnavailableRow[] = [];
   for (const [person, when] of Object.entries(raw.unavailable ?? {}))
     for (const spec of asList(when)) unavailable.push({ person, when: specOf(spec), note: '' });
@@ -179,20 +172,33 @@ export function fromRaw(raw: Record<string, any>): FormConfig {
     };
   });
 
-  return sortForm({ year, groups, roles, events, fixed, unavailable, extraServices, rules });
+  return sortForm({ year, groups, roles, events, unavailable, extraServices, rules });
+}
+
+/** 讀 YAML 設定檔裡的 `fixed:`（指定格子）。 */
+export function fixedFromYaml(text: string): FixedRow[] {
+  const raw = yamlLoad(text);
+  if (!raw || typeof raw !== 'object') throw new Error('設定檔是空的或格式不對');
+  return fixedFromRaw(raw as Record<string, any>);
+}
+
+export function fixedFromRaw(raw: Record<string, any>): FixedRow[] {
+  const year = parseInt(String(raw.year), 10);
+  if (!Number.isInteger(year)) throw new Error('設定檔要寫 year，例如 year: 2027');
+  const fixed: FixedRow[] = [];
+  for (const [k, cells] of Object.entries(raw.fixed ?? {})) {
+    const date = parseDate(k, year);
+    for (const [role, names] of Object.entries((cells as Record<string, unknown>) ?? {}))
+      fixed.push({ date, role, names: splitNames(names) });
+  }
+  return fixed;
 }
 
 /** 日期、崗位照順序排好，畫面和產生的 YAML 都比較好讀。 */
 export function sortForm(f: FormConfig): FormConfig {
-  const roleOrder = new Map(f.roles.map((r, i) => [r.name, i]));
   return {
     ...f,
     events: [...f.events].sort((a, b) => a.date.localeCompare(b.date)),
-    fixed: [...f.fixed].sort(
-      (a, b) =>
-        a.date.localeCompare(b.date) ||
-        (roleOrder.get(a.role) ?? 99) - (roleOrder.get(b.role) ?? 99),
-    ),
     extraServices: [...f.extraServices].sort((a, b) => a.date.localeCompare(b.date)),
   };
 }
@@ -200,8 +206,19 @@ export function sortForm(f: FormConfig): FormConfig {
 const short = (d: DateStr, year: number) => (d.startsWith(`${year}-`) ? label(d) : d);
 const one = (names: string[]) => (names.length === 1 ? names[0]! : names);
 
-/** 表單格式轉回 plugin 用的設定檔物件。 */
-export function toRaw(f: FormConfig): Record<string, unknown> {
+/** 指定格子照日期、崗位順序排好。 */
+export function sortFixed(rows: FixedRow[], roles: string[]): FixedRow[] {
+  const order = new Map(roles.map((r, i) => [r, i]));
+  return [...rows].sort(
+    (a, b) => a.date.localeCompare(b.date) || (order.get(a.role) ?? 99) - (order.get(b.role) ?? 99),
+  );
+}
+
+/**
+ * 表單格式轉回 plugin 用的設定檔物件。
+ * `fixed` 是服事表上鎖住的格子；存進資料庫的 YAML 不帶這段，匯出給 plugin 時才帶。
+ */
+export function toRaw(f: FormConfig, fixed: FixedRow[] = []): Record<string, unknown> {
   const raw: Record<string, unknown> = { year: f.year };
   raw.groups = Object.fromEntries(f.groups.map((g) => [g.name, g.members]));
   raw.roles = f.roles.map((r) => {
@@ -223,12 +240,15 @@ export function toRaw(f: FormConfig): Record<string, unknown> {
     if (x.time) o.time = x.time;
     return o;
   });
-  const fixed: Record<string, Record<string, unknown>> = {};
-  for (const c of f.fixed) {
+  const fixedRaw: Record<string, Record<string, unknown>> = {};
+  for (const c of sortFixed(
+    fixed,
+    f.roles.map((r) => r.name),
+  )) {
     if (!c.names.length) continue;
-    (fixed[short(c.date, f.year)] ??= {})[c.role] = one(c.names);
+    (fixedRaw[short(c.date, f.year)] ??= {})[c.role] = one(c.names);
   }
-  raw.fixed = fixed;
+  if (Object.keys(fixedRaw).length) raw.fixed = fixedRaw;
   const unavailable: Record<string, string[]> = {};
   for (const u of f.unavailable) (unavailable[u.person] ??= []).push(u.when);
   raw.unavailable = unavailable;
@@ -245,15 +265,15 @@ export function toRaw(f: FormConfig): Record<string, unknown> {
 }
 
 /** 表單格式轉成 YAML 設定檔文字（排班程式、plugin 和「進階」匯出都用這份）。 */
-export function toYaml(f: FormConfig): string {
+export function toYaml(f: FormConfig, fixed: FixedRow[] = []): string {
   const head =
     `# 茄典教會 ${f.year} 年服事表設定\n` +
     '# 這份是從網站「設定」的表單產生的；要改請到網站改，或在「進階」整份匯入。\n\n';
-  return head + yamlDump(toRaw(sortForm(f)), { lineWidth: -1, noRefs: true, flowLevel: 2 });
+  return head + yamlDump(toRaw(sortForm(f), fixed), { lineWidth: -1, noRefs: true, flowLevel: 2 });
 }
 
 /**
- * 檢查會撞到資料表主鍵的重複（群組名稱、崗位名稱、行事曆日期、特別聚會日期、指定格子、規則編號），
+ * 檢查會撞到資料表主鍵的重複（群組名稱、崗位名稱、行事曆日期、特別聚會日期、規則編號），
  * 用中文說是哪一筆重複，不要等到寫進資料庫才變成看不懂的錯誤。
  * 名字和存進資料表時一樣先去掉前後空白再比。
  */
@@ -287,14 +307,6 @@ export function checkDuplicates(f: FormConfig) {
     (d) => ` ${label(d as DateStr)} `,
   );
   seen(
-    '指定格子',
-    f.fixed.map((c) => `${c.date}\u0000${c.role}`),
-    (k) => {
-      const [d, role] = k.split('\u0000');
-      return ` ${label(d as DateStr)} 的「${role}」`;
-    },
-  );
-  seen(
     '規則編號',
     f.rules.map((r) => r.id.trim()),
     quote,
@@ -320,9 +332,6 @@ export function validateForm(f: FormConfig): string {
     for (const p of [...r.pool, ...r.manual])
       if (p.startsWith('group:') && !groups.has(p.slice(6)))
         throw new Error(`崗位「${r.name}」用到的群組「${p.slice(6)}」不存在`);
-  for (const c of f.fixed)
-    if (!roleNames.has(c.role))
-      throw new Error(`指定格子 ${label(c.date)} 的崗位「${c.role}」不存在`);
   for (const u of f.unavailable)
     if (!u.person.trim() || !u.when.trim()) throw new Error('「不能服事」要填人和時間');
   for (const x of f.extraServices)
@@ -400,11 +409,6 @@ export function coerceSection(section: Section, items: unknown, year: number): F
         if (!name) throw new Error('行事曆要填節日名稱');
         return { date: ymdOf(o.date, year), name };
       });
-    case 'fixed':
-      return items.map((x) => {
-        const o = obj(x);
-        return { date: ymdOf(o.date, year), role: str(o.role, 40), names: strs(o.names, 20) };
-      });
     case 'unavailable':
       return items.map((x) => {
         const o = obj(x);
@@ -444,4 +448,28 @@ export function coerceSection(section: Section, items: unknown, year: number): F
         };
       });
   }
+}
+
+/**
+ * 檢查指定格子：日期在這一年、崗位存在、同一格只有一筆。名字沒填的列直接拿掉。
+ * 格式不對就丟出中文錯誤。表單送來的和 YAML 匯入的都經過這裡。
+ */
+export function coerceFixed(items: unknown, year: number, roles: string[]): FixedRow[] {
+  if (!Array.isArray(items)) throw new Error('資料格式不對');
+  if (items.length > 2000) throw new Error('資料太多了');
+  const known = new Set(roles);
+  const seen = new Set<string>();
+  const out: FixedRow[] = [];
+  for (const x of items) {
+    const o = obj(x);
+    const row = { date: ymdOf(o.date, year), role: str(o.role, 40), names: strs(o.names, 20) };
+    if (!known.has(row.role))
+      throw new Error(`指定格子 ${label(row.date)} 的崗位「${row.role}」不存在`);
+    const k = `${row.date}|${row.role}`;
+    if (seen.has(k))
+      throw new Error(`指定格子 ${label(row.date)} 的「${row.role}」重複了，同一格只能有一筆`);
+    seen.add(k);
+    if (row.names.length) out.push(row);
+  }
+  return sortFixed(out, roles);
 }

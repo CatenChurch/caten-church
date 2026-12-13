@@ -17,18 +17,24 @@ import {
 } from '../data/schedules';
 import { scheduleCells, scheduleChanges, scheduleMembers, scheduleYears } from '../db/schema';
 import { ensureNormalized, getYearRow, readForm, saveForm } from '../data/schedule-config';
-import { loadYaml } from '../schedule/config';
+import { readCells, replaceFixed } from '../data/schedule-sheet';
+import { label, loadYaml } from '../schedule/config';
 import {
+  type FixedRow,
   type FormConfig,
   SCHEDULER_SECTIONS,
   SECTIONS,
   checkDuplicates,
   type Section,
+  coerceFixed,
   coerceSection,
+  fixedFromYaml,
   fromYaml,
   nextProposalId,
+  toYaml,
   validateForm,
 } from '../schedule/normalize';
+import { fixedOf } from '../schedule/sheet';
 
 /** RESTful JSON API for the service schedule workbench (`/api/schedules/*`). */
 export const schedulesApi = new Hono<AppEnv>();
@@ -79,7 +85,6 @@ const SECTION_NAME: Record<Section, string> = {
   groups: '群組',
   roles: '崗位',
   events: '行事曆',
-  fixed: '指定格子',
   unavailable: '不能服事',
   extraServices: '特別聚會',
   rules: '規則',
@@ -103,8 +108,9 @@ async function saveOrConflict(
   who: string,
   version: number,
   summary: string,
+  also?: Parameters<typeof saveForm>[6],
 ) {
-  const ok = await saveForm(c.env.DB, form, yaml, who, version, summary);
+  const ok = await saveForm(c.env.DB, form, yaml, who, version, summary, also);
   if (!ok) throw new ApiError(409, '設定在你編輯的時候被別人改過了，請重新載入再改');
   return version + 1;
 }
@@ -167,7 +173,13 @@ schedulesApi.post('/years', async (c) => {
   if (typeof b.yaml !== 'string') throw new ApiError(400, '缺少設定檔內容');
   validateYaml(b.yaml, year);
   try {
-    checkDuplicates(fromYaml(b.yaml));
+    const form = fromYaml(b.yaml);
+    checkDuplicates(form);
+    coerceFixed(
+      fixedFromYaml(b.yaml),
+      year,
+      form.roles.map((r) => r.name),
+    );
   } catch (e) {
     throw new ApiError(400, `設定檔有問題：${(e as Error).message}`);
   }
@@ -201,33 +213,30 @@ schedulesApi.get('/years/:year', async (c) => {
   await requireActor(c);
   const year = parseYear(c.req.param('year'));
   const { row: y, form } = await loadForm(c, year);
-
-  const rows = await drizzle(c.env.DB)
-    .select({
-      date: scheduleCells.date,
-      role: scheduleCells.role,
-      names: scheduleCells.names,
-      updated_at: scheduleCells.updatedAt,
-      updated_by: scheduleCells.updatedBy,
-    })
-    .from(scheduleCells)
-    .where(eq(scheduleCells.year, year))
-    .orderBy(asc(scheduleCells.date), asc(scheduleCells.role));
+  const cells = await readCells(c.env.DB, year);
   const who = await displayActors(c.env.DB, [y.updatedBy]);
 
   return c.json({
     year,
-    yaml: y.configYaml,
+    /** plugin 格式的整份設定，含指定格子；讀不懂的舊資料原樣給，讓管理員修 */
+    yaml: form ? toYaml(form, fixedOf(cells)) : y.configYaml,
     /** 表單格式的設定；YAML 讀不懂（舊資料）時是 null，要先在「進階」修好 */
     config: form,
     version: y.version,
     updatedAt: y.updatedAt,
     updatedBy: y.updatedBy ? (who.get(y.updatedBy) ?? y.updatedBy) : y.updatedBy,
-    cells: rows.map((r) => ({ ...r, names: JSON.parse(r.names) as string[] })),
+    cells: cells.map((r) => ({
+      date: r.date,
+      role: r.role,
+      names: r.names,
+      locked: r.locked,
+      updated_at: r.updatedAt,
+      updated_by: r.updatedBy,
+    })),
   });
 });
 
-/** 進階：整份 YAML 匯入（管理員）。資料表跟著換成這份的內容。 */
+/** 進階：整份 YAML 匯入（管理員）。資料表跟著換成這份的內容，`fixed:` 換掉服事表上的指定格子。 */
 schedulesApi.put('/years/:year/config', async (c) => {
   const actor = await requireActor(c);
   requireAdmin(actor);
@@ -236,9 +245,17 @@ schedulesApi.put('/years/:year/config', async (c) => {
   if (typeof b.yaml !== 'string') throw new ApiError(400, '缺少設定檔內容');
   validateYaml(b.yaml, year);
   let form: FormConfig;
+  let fixed: FixedRow[];
+  let yaml: string;
   try {
     form = { ...fromYaml(b.yaml), year };
     checkDuplicates(form);
+    fixed = coerceFixed(
+      fixedFromYaml(b.yaml),
+      year,
+      form.roles.map((r) => r.name),
+    );
+    yaml = validateForm(form);
   } catch (e) {
     throw new ApiError(400, `設定檔有問題：${(e as Error).message}`);
   }
@@ -246,17 +263,18 @@ schedulesApi.put('/years/:year/config', async (c) => {
   const version = await saveOrConflict(
     c,
     form,
-    b.yaml,
+    yaml,
     actor.email,
     Number(b.version),
     b.summary?.slice(0, 200) || '匯入整份設定檔',
+    (guard) => replaceFixed(c.env.DB, year, fixed, actor.email, guard),
   );
   return c.json({ ok: true, version });
 });
 
 /**
- * 表單：換掉設定的某一區（群組、崗位、行事曆、指定格子、不能服事、特別聚會、規則）。
- * 排班者可以改行事曆、指定格子、不能服事；其他區只有管理員可以改。
+ * 表單：換掉設定的某一區（群組、崗位、行事曆、不能服事、特別聚會、規則）。
+ * 排班者可以改行事曆、不能服事；其他區只有管理員可以改。指定格子見 `PUT /years/:year/fixed`。
  */
 schedulesApi.put('/years/:year/config/:section', async (c) => {
   const actor = await requireActor(c);
@@ -376,17 +394,16 @@ schedulesApi.patch('/years/:year/cells', async (c) => {
     }
   }
 
-  const currentRows = await db
-    .select({
-      date: scheduleCells.date,
-      role: scheduleCells.role,
-      names: scheduleCells.names,
-    })
-    .from(scheduleCells)
-    .where(eq(scheduleCells.year, year));
-  const nowMap = new Map(
-    currentRows.map((r) => [`${r.date}|${r.role}`, JSON.parse(r.names) as string[]]),
-  );
+  const currentRows = await readCells(c.env.DB, year);
+  const nowMap = new Map(currentRows.map((r) => [`${r.date}|${r.role}`, r.names]));
+  const locked = new Set(currentRows.filter((r) => r.locked).map((r) => `${r.date}|${r.role}`));
+  const hitLocked = b.changes.find((ch) => locked.has(`${ch.date}|${ch.role}`));
+  if (hitLocked) {
+    throw new ApiError(
+      400,
+      `${label(hitLocked.date)} ${hitLocked.role} 是指定格子，請到「設定 → 指定格子」改`,
+    );
+  }
   const same = (a: string[], bArr: string[]) =>
     a.length === bArr.length && a.every((x, i) => x === bArr[i]);
   const conflicts = b.changes
@@ -409,7 +426,7 @@ schedulesApi.patch('/years/:year/cells', async (c) => {
   const stmts = b.changes.map((ch) =>
     ch.names.length
       ? c.env.DB.prepare(
-          'INSERT INTO schedule_cells (year, date, role, names, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (year, date, role) DO UPDATE SET names = excluded.names, updated_at = excluded.updated_at, updated_by = excluded.updated_by',
+          'INSERT INTO schedule_cells (year, date, role, names, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (year, date, role) DO UPDATE SET names = excluded.names, updated_at = excluded.updated_at, updated_by = excluded.updated_by WHERE schedule_cells.locked = 0',
         ).bind(
           year,
           ch.date,
@@ -419,7 +436,7 @@ schedulesApi.patch('/years/:year/cells', async (c) => {
           actor.email,
         )
       : c.env.DB.prepare(
-          'DELETE FROM schedule_cells WHERE year = ? AND date = ? AND role = ?',
+          'DELETE FROM schedule_cells WHERE year = ? AND date = ? AND role = ? AND locked = 0',
         ).bind(year, ch.date, ch.role),
   );
   const detail =
@@ -446,6 +463,58 @@ schedulesApi.patch('/years/:year/cells', async (c) => {
   );
   await c.env.DB.batch(stmts);
   return c.json({ ok: true, written: b.changes.length });
+});
+
+/**
+ * 指定格子：換掉一年的全部指定格子（排班者和管理員都可以）。
+ * `expect` 是畫面載入時的指定格子；跟現在不一樣代表有人同時改過，回 409。
+ */
+schedulesApi.put('/years/:year/fixed', async (c) => {
+  const actor = await requireActor(c);
+  const year = parseYear(c.req.param('year'));
+  const b = await readJson<{ items: unknown; expect: unknown; summary?: string }>(c);
+  const { form } = await loadForm(c, year);
+  if (!form) throw new ApiError(409, '這一年的設定檔讀不懂，請管理員先到「進階」修好');
+  const roles = form.roles.map((r) => r.name);
+  let items: FixedRow[];
+  let expect: FixedRow[];
+  try {
+    items = coerceFixed(b.items, year, roles);
+    expect = coerceFixed(b.expect ?? [], year, roles);
+  } catch (e) {
+    throw new ApiError(400, `指定格子有問題：${(e as Error).message}`);
+  }
+
+  const key = (r: FixedRow) => `${r.date}|${r.role}|${JSON.stringify(r.names)}`;
+  const now = fixedOf(await readCells(c.env.DB, year));
+  const same = (a: FixedRow[], bb: FixedRow[]) =>
+    a.length === bb.length && a.map(key).sort().join('\n') === bb.map(key).sort().join('\n');
+  if (!same(now, expect)) {
+    throw new ApiError(409, '指定格子在你編輯的時候被別人改過了，請重新載入再改');
+  }
+
+  const before = new Map(now.map((r) => [`${r.date}|${r.role}`, r.names]));
+  const after = new Map(items.map((r) => [`${r.date}|${r.role}`, r.names]));
+  const diff = [...new Set([...before.keys(), ...after.keys()])]
+    .map((k) => {
+      const [date, role] = k.split('|') as [string, string];
+      return { date, role, from: before.get(k) ?? [], to: after.get(k) ?? [] };
+    })
+    .filter((d) => JSON.stringify(d.from) !== JSON.stringify(d.to));
+  if (!diff.length) return c.json({ ok: true, written: 0 });
+
+  await c.env.DB.batch([
+    ...replaceFixed(c.env.DB, year, items, actor.email),
+    c.env.DB.prepare(
+      "INSERT INTO schedule_changes (year, who, action, summary, detail) VALUES (?, ?, 'cells', ?, ?)",
+    ).bind(
+      year,
+      actor.email,
+      String(b.summary ?? '').slice(0, 200) || `修改指定格子 ${diff.length} 格`,
+      JSON.stringify(diff),
+    ),
+  ]);
+  return c.json({ ok: true, written: diff.length });
 });
 
 /**

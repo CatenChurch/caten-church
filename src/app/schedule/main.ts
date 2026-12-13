@@ -19,8 +19,10 @@ import {
   type Section,
   type UnavailableRow,
   nextProposalId,
+  toYaml,
 } from '../../schedule/normalize';
 import type { Table } from '../../schedule/cells';
+import { type SheetCell, fixedOf, prepareSheet } from '../../schedule/sheet';
 import type { Report } from '../../schedule/check';
 import { type LinearModel, W_UNFILLED } from '../../schedule/model';
 import { type ThemePref, getPref, setPref } from './theme';
@@ -93,10 +95,7 @@ const sameNames = (a: string[] = [], b: string[] = []) =>
 const ROLE_NAME = { admin: '管理員', scheduler: '排班者' } as const;
 
 // ---------- 狀態 ----------
-interface CellRow {
-  date: string;
-  role: string;
-  names: string[];
+interface CellRow extends SheetCell {
   updated_at: string;
   updated_by: string;
 }
@@ -207,7 +206,7 @@ async function loadYear() {
   state.data = await api<YearData>('GET', `/years/${state.year}`);
   state.table = new Map(state.data.cells.map((c) => [cellKey(c.date, c.role), c.names]));
   try {
-    state.prep = prepare(state.data.yaml);
+    state.prep = prepareSheet(state.data.yaml, state.data.cells);
     state.prepError = '';
     const roles = [...state.prep.cfg.roles.values()];
     if (!state.solveForm.roles.length)
@@ -228,9 +227,9 @@ function servicesIn(q: number) {
   return state.prep!.services.filter((s) => serviceQuarter(s) === q);
 }
 
-/** 表上這格是誰：先看表，再看設定檔的 fixed（人手指定、不能改） */
+/** 表上這格是誰（指定格子也在表上） */
 function namesAt(t: Table, date: string, role: string) {
-  return t.get(cellKey(date, role)) ?? state.prep!.cfg.fixed.get(cellKey(date, role)) ?? [];
+  return t.get(cellKey(date, role)) ?? [];
 }
 
 function grid(opts: {
@@ -285,7 +284,7 @@ function grid(opts: {
           {
             class: cls,
             title: fixed
-              ? '設定檔指定的，不能在這裡改'
+              ? '指定格子，要改請到「設定 → 指定格子」'
               : d
                 ? `原本：${d.from.join('、') || '空白'}`
                 : '',
@@ -951,7 +950,7 @@ function viewTable() {
     h(
       'p',
       { class: 'muted' },
-      '點格子可以直接改，存檔後記在變更紀錄。灰色是設定檔指定的格子（例如領唱），要改請到「設定」。要整批改，可以先匯出 Excel，改好再匯入。',
+      '點格子可以直接改，存檔後記在變更紀錄。灰色是指定格子（例如領唱），要改請到「設定 → 指定格子」。要整批改，可以先匯出 Excel，改好再匯入。',
     ),
     grid({ q, table: state.table, editable: true }),
     orphan.length
@@ -1160,7 +1159,8 @@ interface Field<T> {
   wide?: boolean;
 }
 interface SectionSpec<T> {
-  section: Section;
+  /** 草稿的鍵（同一年同一區一份草稿） */
+  key: string;
   title: string;
   intro: string;
   fields: Array<Field<T>>;
@@ -1168,6 +1168,31 @@ interface SectionSpec<T> {
   /** 新增的列放最上面（例如不能服事），還是最下面 */
   addOnTop?: boolean;
   open?: boolean;
+  /** 目前存著的資料 */
+  rows: () => T[];
+  canEdit: boolean;
+  /** 送出草稿；丟 ApiError 409 代表別人同時改過 */
+  save: (draft: T[]) => Promise<void>;
+}
+
+/** 設定的某一區：資料在表單格式裡，存到 PUT /config/:section。 */
+function configSection<T>(
+  section: Section,
+  spec: Omit<SectionSpec<T>, 'key' | 'rows' | 'canEdit' | 'save'>,
+): HTMLElement {
+  return sectionEditor<T>({
+    ...spec,
+    key: section,
+    rows: () => state.data!.config![section] as T[],
+    canEdit:
+      state.me?.role === 'admin' || (SCHEDULER_SECTIONS as readonly string[]).includes(section),
+    save: async (draft) => {
+      await api('PUT', `/years/${state.year}/config/${section}`, {
+        items: draft,
+        version: state.data!.version,
+      });
+    },
+  });
 }
 
 const configDrafts = new Map<string, unknown[]>();
@@ -1283,11 +1308,9 @@ const parseSelect = (s: string): unknown =>
   s === 'true' ? true : s === 'false' ? false : s === 'null' ? null : s;
 
 function sectionEditor<T>(spec: SectionSpec<T>) {
-  const c = state.data!.config!;
-  const editable =
-    state.me?.role === 'admin' || (SCHEDULER_SECTIONS as readonly string[]).includes(spec.section);
-  const key = `${state.year}:${spec.section}`;
-  if (!configDrafts.has(key)) configDrafts.set(key, clone(c[spec.section]) as unknown[]);
+  const editable = spec.canEdit;
+  const key = `${state.year}:${spec.key}`;
+  if (!configDrafts.has(key)) configDrafts.set(key, clone(spec.rows()) as unknown[]);
   const draft = configDrafts.get(key) as T[];
   const body = h('div', { class: 'cfg-rows' });
   const msg = h('p', { class: 'muted cfg-msg' });
@@ -1348,10 +1371,7 @@ function sectionEditor<T>(spec: SectionSpec<T>) {
     msg.className = 'muted cfg-msg';
     msg.textContent = '儲存中…';
     try {
-      await api('PUT', `/years/${state.year}/config/${spec.section}`, {
-        items: draft,
-        version: state.data!.version,
-      });
+      await spec.save(draft);
       configDrafts.clear();
       await loadYear();
       setFlash(`「${spec.title}」已存`);
@@ -1367,7 +1387,7 @@ function sectionEditor<T>(spec: SectionSpec<T>) {
     }
   };
 
-  const count = (c[spec.section] as unknown[]).length;
+  const count = spec.rows().length;
   return h(
     'details',
     { class: 'panel cfg-section', open: spec.open || undefined },
@@ -1502,7 +1522,7 @@ function advancedYaml() {
   };
   const save = async () => {
     if (!validate()) return;
-    if (!confirm('整份匯入會換掉上面各區的全部設定，確定嗎？')) return;
+    if (!confirm('整份匯入會換掉上面各區的全部設定和指定格子，確定嗎？')) return;
     try {
       await api('PUT', `/years/${state.year}/config`, {
         yaml: ta.value,
@@ -1531,8 +1551,8 @@ function advancedYaml() {
     h(
       'p',
       { class: 'muted' },
-      '上面各區存檔時會自動產生這份 YAML，格式跟排服事表 plugin 一樣，可以下載給 AI 或 plugin 用。',
-      admin ? '管理員也可以貼上整份 YAML 匯入（會換掉上面全部的設定）。' : '',
+      '上面各區存檔時會自動產生這份 YAML（含指定格子），格式跟排服事表 plugin 一樣，可以下載給 AI 或 plugin 用。',
+      admin ? '管理員也可以貼上整份 YAML 匯入（會換掉上面全部的設定和指定格子）。' : '',
     ),
     ta,
     msg,
@@ -1591,8 +1611,7 @@ function viewConfig() {
       '設定分成下面幾區，每區改完按該區的「儲存」。排班者可以改「不能服事」「行事曆」「指定格子」；其他區只有管理員可以改。',
     ),
     pending ? h('p', { class: 'flash' }, `有 ${pending} 條提出的規則待處理，見「規則」。`) : null,
-    sectionEditor<UnavailableRow>({
-      section: 'unavailable',
+    configSection<UnavailableRow>('unavailable', {
       title: '不能服事',
       intro:
         '誰哪些時候不能服事。時間可以寫 Q2（整季）、3/7（某一天）、或 2027-07-01~2027-08-15（一段期間）。',
@@ -1610,8 +1629,7 @@ function viewConfig() {
       ],
       blank: () => ({ person: '', when: '', note: '' }),
     }),
-    sectionEditor<EventRow>({
-      section: 'events',
+    configSection<EventRow>('events', {
       title: '行事曆',
       intro:
         '有節日的主日。規則會照節日名稱判斷，例如名稱裡有「聖餐」就套用聖餐的規則；同一天有兩個節日用「/」分開。',
@@ -1622,9 +1640,18 @@ function viewConfig() {
       blank: () => ({ date: '', name: '' }),
     }),
     sectionEditor<FixedRow>({
-      section: 'fixed',
+      key: 'fixed',
       title: '指定格子',
-      intro: '人手決定、排班不會動的格子，例如主禮、領唱、招待。在服事表上這些格子是灰色的。',
+      intro:
+        '人手決定、排班不會動的格子，例如主禮、領唱、招待，也可以指定平常由程式排的崗位（例如某週的司會）。在服事表上這些格子是灰色的；刪掉一列，那一格就會清空。',
+      rows: () => fixedOf(state.data!.cells),
+      canEdit: true,
+      save: async (draft) => {
+        await api('PUT', `/years/${state.year}/fixed`, {
+          items: draft,
+          expect: fixedOf(state.data!.cells),
+        });
+      },
       fields: [
         { key: 'date', label: '日期', kind: 'date' },
         { key: 'role', label: '崗位', kind: 'select', options: roleOptions },
@@ -1637,8 +1664,7 @@ function viewConfig() {
       }),
     }),
     proposeRule(),
-    sectionEditor<RuleRow>({
-      section: 'rules',
+    configSection<RuleRow>('rules', {
       title: '規則',
       intro: admin
         ? '「中文說明」是給人看的；排班程式只看「種類」和「寫法」。待處理的規則請寫好寫法、把狀態改成「生效」再儲存。看不懂寫法可以把中文說明交給 AI 翻。'
@@ -1688,8 +1714,7 @@ function viewConfig() {
         proposedBy: state.me?.email ?? '',
       }),
     }),
-    sectionEditor<GroupRow>({
-      section: 'groups',
+    configSection<GroupRow>('groups', {
       title: '群組',
       intro: '崗位的名單可以寫「group:執事」代表整個群組。',
       fields: [
@@ -1698,8 +1723,7 @@ function viewConfig() {
       ],
       blank: () => ({ name: '', members: [] }),
     }),
-    sectionEditor<RoleRow>({
-      section: 'roles',
+    configSection<RoleRow>('roles', {
       title: '崗位',
       intro:
         '「可以排的人」可以寫名字或 group:群組。勾「人手填」的崗位排班不會動，只讀「指定格子」。',
@@ -1713,8 +1737,7 @@ function viewConfig() {
       ],
       blank: () => ({ name: '', count: 1, input: false, weekly: true, pool: [], manual: [] }),
     }),
-    sectionEditor<ExtraServiceRow>({
-      section: 'extraServices',
+    configSection<ExtraServiceRow>('extraServices', {
       title: '特別聚會',
       intro: '主日以外要排的聚會，例如 12/31 年末禱告會。',
       fields: [
@@ -1916,7 +1939,9 @@ function viewNewYear() {
                   {
                     type: 'button',
                     onclick: () => {
-                      ta.value = yamlForYear(state.data!.yaml, Number(year.value));
+                      // 指定格子是那一年的日期，不帶到新的一年
+                      const c = state.data!.config;
+                      ta.value = yamlForYear(c ? toYaml(c) : state.data!.yaml, Number(year.value));
                     },
                   },
                   `複製 ${state.year} 年的設定`,

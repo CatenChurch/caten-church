@@ -4,6 +4,8 @@ import { cellKey } from '../../src/schedule/config';
 import type { Table } from '../../src/schedule/cells';
 import {
   type FormConfig,
+  coerceFixed,
+  fixedFromYaml,
   fromYaml,
   nextProposalId,
   toYaml,
@@ -27,7 +29,8 @@ function tableOf(file: string): Table {
 
 describe('表單格式和 YAML 互轉', () => {
   const form = fromYaml(exampleYaml);
-  const again = toYaml(form);
+  const fixed = fixedFromYaml(exampleYaml);
+  const again = toYaml(form, fixed);
 
   it('範例設定拆成表單後各區都有資料', () => {
     expect(form.year).toBe(2027);
@@ -38,7 +41,7 @@ describe('表單格式和 YAML 互轉', () => {
     });
     expect(form.roles.find((r) => r.name === '領唱')?.input).toBe(true);
     expect(form.events.find((e) => e.date === '2027-03-28')?.name).toBe('復活節/聖餐');
-    expect(form.fixed.find((c) => c.date === '2027-01-03')).toMatchObject({
+    expect(fixed.find((c) => c.date === '2027-01-03')).toMatchObject({
       role: '領唱',
       names: ['余約拿'],
     });
@@ -49,6 +52,17 @@ describe('表單格式和 YAML 互轉', () => {
 
   it('轉回 YAML 再拆一次，結果一樣', () => {
     expect(fromYaml(again)).toEqual(form);
+    expect(fixedFromYaml(again)).toEqual(
+      coerceFixed(
+        fixed,
+        2027,
+        form.roles.map((r) => r.name),
+      ),
+    );
+  });
+
+  it('沒有指定格子時，產生的 YAML 不帶 fixed', () => {
+    expect(toYaml(form)).not.toContain('fixed:');
   });
 
   it('轉回 YAML 後排班程式讀到的設定和聚會一樣', () => {
@@ -137,12 +151,20 @@ describe('表單檢查', () => {
         roles: [...f.roles, { ...f.roles[1]!, name: '新崗位', pool: ['group:沒有'] }],
       }),
     ).toThrow('群組「沒有」不存在');
+    const roles = f.roles.map((r) => r.name);
     expect(() =>
-      validateForm({
-        ...f,
-        fixed: [...f.fixed, { date: '2027-01-03', role: '吹號', names: ['甲'] }],
-      }),
+      coerceFixed([{ date: '2027-01-03', role: '吹號', names: ['甲'] }], 2027, roles),
     ).toThrow('崗位「吹號」不存在');
+    expect(() =>
+      coerceFixed(
+        [
+          { date: '1/3', role: '領唱', names: ['甲'] },
+          { date: '2027-01-03', role: '領唱', names: ['乙'] },
+        ],
+        2027,
+        roles,
+      ),
+    ).toThrow('重複');
     expect(() => validateForm({ ...f, rules: [...f.rules, f.rules[0]!] })).toThrow('重複');
   });
 

@@ -1,11 +1,11 @@
 // 讀寫一年的排班設定（表單格式 ↔ schedule_* 資料表）。
 // 規則：資料表是設定的正本；每次存檔同時重新產生 schedule_years.config_yaml，給排班、檢查和公開頁讀。
+// 指定格子不在這裡，在服事表的格子裡（見 schedule-sheet.ts）。
 import { asc, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import {
   scheduleEvents,
   scheduleExtraServices,
-  scheduleFixed,
   scheduleGroupMembers,
   scheduleGroups,
   scheduleRolePeople,
@@ -18,9 +18,14 @@ import {
   type FormConfig,
   type RuleStatus,
   checkDuplicates,
+  coerceFixed,
+  fixedFromYaml,
   fromYaml,
   sortForm,
 } from '../schedule/normalize';
+import { replaceFixed } from './schedule-sheet';
+
+type Guard = { sql: string; args: unknown[] };
 
 const TABLES = [
   'schedule_groups',
@@ -28,7 +33,6 @@ const TABLES = [
   'schedule_roles',
   'schedule_role_people',
   'schedule_events',
-  'schedule_fixed',
   'schedule_unavailable',
   'schedule_extra_services',
   'schedule_rules',
@@ -40,42 +44,40 @@ const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter((x) =>
 /** 從資料表組回一年的表單格式。 */
 export async function readForm(d1: D1Database, year: number): Promise<FormConfig> {
   const db = drizzle(d1);
-  const [groups, members, roles, people, events, fixed, unavailable, extras, rules] =
-    await Promise.all([
-      db
-        .select()
-        .from(scheduleGroups)
-        .where(eq(scheduleGroups.year, year))
-        .orderBy(asc(scheduleGroups.sort)),
-      db
-        .select()
-        .from(scheduleGroupMembers)
-        .where(eq(scheduleGroupMembers.year, year))
-        .orderBy(asc(scheduleGroupMembers.sort)),
-      db
-        .select()
-        .from(scheduleRoles)
-        .where(eq(scheduleRoles.year, year))
-        .orderBy(asc(scheduleRoles.sort)),
-      db
-        .select()
-        .from(scheduleRolePeople)
-        .where(eq(scheduleRolePeople.year, year))
-        .orderBy(asc(scheduleRolePeople.sort)),
-      db.select().from(scheduleEvents).where(eq(scheduleEvents.year, year)),
-      db.select().from(scheduleFixed).where(eq(scheduleFixed.year, year)),
-      db
-        .select()
-        .from(scheduleUnavailable)
-        .where(eq(scheduleUnavailable.year, year))
-        .orderBy(asc(scheduleUnavailable.id)),
-      db.select().from(scheduleExtraServices).where(eq(scheduleExtraServices.year, year)),
-      db
-        .select()
-        .from(scheduleRules)
-        .where(eq(scheduleRules.year, year))
-        .orderBy(asc(scheduleRules.sort)),
-    ]);
+  const [groups, members, roles, people, events, unavailable, extras, rules] = await Promise.all([
+    db
+      .select()
+      .from(scheduleGroups)
+      .where(eq(scheduleGroups.year, year))
+      .orderBy(asc(scheduleGroups.sort)),
+    db
+      .select()
+      .from(scheduleGroupMembers)
+      .where(eq(scheduleGroupMembers.year, year))
+      .orderBy(asc(scheduleGroupMembers.sort)),
+    db
+      .select()
+      .from(scheduleRoles)
+      .where(eq(scheduleRoles.year, year))
+      .orderBy(asc(scheduleRoles.sort)),
+    db
+      .select()
+      .from(scheduleRolePeople)
+      .where(eq(scheduleRolePeople.year, year))
+      .orderBy(asc(scheduleRolePeople.sort)),
+    db.select().from(scheduleEvents).where(eq(scheduleEvents.year, year)),
+    db
+      .select()
+      .from(scheduleUnavailable)
+      .where(eq(scheduleUnavailable.year, year))
+      .orderBy(asc(scheduleUnavailable.id)),
+    db.select().from(scheduleExtraServices).where(eq(scheduleExtraServices.year, year)),
+    db
+      .select()
+      .from(scheduleRules)
+      .where(eq(scheduleRules.year, year))
+      .orderBy(asc(scheduleRules.sort)),
+  ]);
 
   const peopleOf = (role: string, kind: string) =>
     people.filter((p) => p.role === role && p.kind === kind).map((p) => p.member);
@@ -95,7 +97,6 @@ export async function readForm(d1: D1Database, year: number): Promise<FormConfig
       manual: peopleOf(r.name, 'manual'),
     })),
     events: events.map((e) => ({ date: e.date, name: e.name })),
-    fixed: fixed.map((c) => ({ date: c.date, role: c.role, names: parseList(c.names) })),
     unavailable: unavailable.map((u) => ({ person: u.person, when: u.when, note: u.note })),
     extraServices: extras.map((x) => ({
       date: x.date,
@@ -124,7 +125,7 @@ export async function readForm(d1: D1Database, year: number): Promise<FormConfig
  * 每一句都加上 `guard`：只有 schedule_years 已經是這次存檔的版本時才會生效，
  * 所以和前面那句「版本相符才更新」放在同一個 batch 裡，就不會蓋掉別人同時存的設定。
  */
-function replaceRows(d1: D1Database, f: FormConfig, guard: { sql: string; args: unknown[] }) {
+function replaceRows(d1: D1Database, f: FormConfig, guard: Guard) {
   const y = f.year;
   const stmts: D1PreparedStatement[] = TABLES.map((t) =>
     d1.prepare(`DELETE FROM ${t} WHERE year = ? AND ${guard.sql}`).bind(y, ...guard.args),
@@ -172,13 +173,6 @@ function replaceRows(d1: D1Database, f: FormConfig, guard: { sql: string; args: 
     f.events.map((e) => [e.date, name(e.name)]),
   );
   insert(
-    'schedule_fixed',
-    ['date', 'role', 'names'],
-    f.fixed
-      .filter((c) => uniq(c.names).length)
-      .map((c) => [c.date, c.role, JSON.stringify(uniq(c.names))]),
-  );
-  insert(
     'schedule_unavailable',
     ['person', '"when"', 'note'],
     f.unavailable.map((u) => [name(u.person), name(u.when), name(u.note)]),
@@ -217,6 +211,7 @@ function replaceRows(d1: D1Database, f: FormConfig, guard: { sql: string; args: 
  * 存一年的設定：版本相符才寫入（`expectVersion`），寫入 YAML 和全部資料表，版本加一，
  * 並在修改紀錄（schedule_changes）記一筆 `summary`。
  * 修改紀錄也加上同一個 `guard`，版本不符時跟資料表一樣不會寫進去。
+ * `also` 是要跟著設定一起寫、一起受版本保護的句子（例如整份匯入時的指定格子）。
  * 回傳 false 代表版本不符（有人同時改過），什麼都沒寫。
  */
 export async function saveForm(
@@ -226,6 +221,7 @@ export async function saveForm(
   who: string,
   expectVersion: number,
   summary: string,
+  also: (guard: Guard) => D1PreparedStatement[] = () => [],
 ): Promise<boolean> {
   const nowIso = new Date().toISOString();
   const guard = {
@@ -239,6 +235,7 @@ export async function saveForm(
       )
       .bind(yaml, nowIso, who, nowIso, f.year, expectVersion),
     ...replaceRows(d1, f, guard),
+    ...also(guard),
     d1
       .prepare(
         `INSERT INTO schedule_changes (year, who, action, summary) SELECT ?, ?, 'config', ? WHERE ${guard.sql}`,
@@ -249,7 +246,8 @@ export async function saveForm(
 }
 
 /**
- * 建立資料表之前就有的年度：第一次讀的時候把 YAML 拆進資料表（不改版本、不改 YAML）。
+ * 建立資料表之前就有的年度（或剛用 YAML 建立的年度）：第一次讀的時候把 YAML 拆進資料表
+ * （不改版本、不改 YAML），YAML 裡的 `fixed:` 寫成服事表上的指定格子。
  * YAML 讀不懂就先不拆，讓管理員在「進階」修好。
  */
 export async function ensureNormalized(
@@ -259,7 +257,7 @@ export async function ensureNormalized(
   if (year.normalizedAt) return;
   let f: FormConfig;
   try {
-    f = fromYaml(year.configYaml);
+    f = { ...fromYaml(year.configYaml), year: year.year };
   } catch {
     return;
   }
@@ -270,13 +268,19 @@ export async function ensureNormalized(
   };
   try {
     checkDuplicates(f);
+    const fixed = coerceFixed(
+      fixedFromYaml(year.configYaml),
+      year.year,
+      f.roles.map((r) => r.name),
+    );
     await d1.batch([
       d1
         .prepare(
           'UPDATE schedule_years SET normalized_at = ? WHERE year = ? AND version = ? AND normalized_at IS NULL',
         )
         .bind(nowIso, year.year, year.version),
-      ...replaceRows(d1, { ...f, year: year.year }, guard),
+      ...replaceRows(d1, f, guard),
+      ...replaceFixed(d1, year.year, fixed, 'migration', guard),
     ]);
   } catch (e) {
     // 舊 YAML 裡有重複（撞到主鍵）等寫不進資料表的情況：batch 會整批取消，normalized_at 維持空的，

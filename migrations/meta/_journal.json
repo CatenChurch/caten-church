@@ -50,6 +50,13 @@
       "when": 1797126824462,
       "tag": "0006_extra_service_time",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797143779429,
+      "tag": "0007_schedule_locked_cells",
+      "breakpoints": true
     }
   ]
 }
