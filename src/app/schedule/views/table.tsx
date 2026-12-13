@@ -102,7 +102,9 @@ function CalendarBar({ year, calendar, onCalendarChange, onFlash }: CalendarBarP
         </button>
       </p>
       {calendar.missing.length ? (
-        <p class="warn">這些名字對不到會員 email，不會收到邀請：{calendar.missing.join('、')}</p>
+        <p class="warn">
+          這些名字在「設定 → 人員信箱」還沒有填 Email，不會收到邀請：{calendar.missing.join('、')}
+        </p>
       ) : null}
     </div>
   );

@@ -16,6 +16,7 @@ import {
   type ProfileInput,
 } from '../data/account';
 import { formatDateTime } from '../format';
+import { directoryNamesForEmail } from '../data/schedule-directory';
 import { findMemberUpcomingDuties, resolveScheduleActor } from '../data/schedules';
 import { Page } from '../views/layout';
 
@@ -248,12 +249,15 @@ account.get('/logins', async (c) => {
 
 account.get('/schedules', async (c) => {
   const me = member(c);
-  const [profile, actor] = await Promise.all([
+  const [profile, actor, dirNames] = await Promise.all([
     findProfile(c.env.DB, me.id),
     resolveScheduleActor(c.env.DB, me),
+    me.email ? directoryNamesForEmail(c.env.DB, me.email) : Promise.resolve([]),
   ]);
-  const displayName = profile?.name?.trim() || me.name?.trim() || '';
-  const duties = displayName ? await findMemberUpcomingDuties(c.env.DB, displayName) : [];
+  const profileName = profile?.name?.trim() || me.name?.trim() || '';
+  const matchNames = dirNames.length > 0 ? dirNames : profileName ? [profileName] : [];
+  const displayName = matchNames.join('／');
+  const duties = matchNames.length > 0 ? await findMemberUpcomingDuties(c.env.DB, matchNames) : [];
 
   return accountPage(c, {
     title: '我的服事',

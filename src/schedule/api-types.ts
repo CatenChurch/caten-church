@@ -161,6 +161,18 @@ export type CalendarStatus = z.infer<typeof CalendarStatusSchema>;
 
 export const RuleCreatedSchema = z.object({ id: z.string() });
 
+export const DirectoryEntrySchema = z.object({
+  name: z.string(),
+  email: z.string(),
+});
+export type DirectoryEntry = z.infer<typeof DirectoryEntrySchema>;
+
+export const DirectoryResponseSchema = z.object({
+  entries: z.array(DirectoryEntrySchema),
+  memberHints: z.catch(z.record(z.string(), z.string()), {}),
+});
+export type DirectoryResponse = z.infer<typeof DirectoryResponseSchema>;
+
 // ---------- Request Schemas ----------
 
 export const CellPatchSchema = z.object({
@@ -215,6 +227,10 @@ export const InviteMemberBodySchema = z.object({
   role: ScheduleRoleSchema,
 });
 
+export const SaveDirectoryBodySchema = z.object({
+  entries: z.array(DirectoryEntrySchema),
+});
+
 // ---------- Boundary Parsers ----------
 
 export function parseWith<S extends z.ZodMiniType>(
@@ -240,3 +256,5 @@ export const parseCalendarStatus = (raw: unknown): CalendarStatus =>
   parseWith(CalendarStatusSchema, raw, '/calendar');
 export const parseRuleCreated = (raw: unknown): { id: string } =>
   parseWith(RuleCreatedSchema, raw, '/rules');
+export const parseDirectory = (raw: unknown): DirectoryResponse =>
+  parseWith(DirectoryResponseSchema, raw, '/directory');

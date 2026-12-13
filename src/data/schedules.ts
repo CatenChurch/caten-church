@@ -326,12 +326,16 @@ export interface MemberDuty {
  */
 export async function findMemberUpcomingDuties(
   d1: D1Database,
-  memberName: string,
+  memberNames: string | readonly string[],
   todayYmd = taipeiTodayYmd(),
   limit = 20,
 ): Promise<MemberDuty[]> {
-  const target = memberName.trim();
-  if (!target) return [];
+  const targets = new Set(
+    (typeof memberNames === 'string' ? [memberNames] : memberNames)
+      .map((n) => n.trim())
+      .filter(Boolean),
+  );
+  if (targets.size === 0) return [];
   const rows = await drizzle(d1)
     .select({
       year: scheduleCells.year,
@@ -354,7 +358,7 @@ export async function findMemberUpcomingDuties(
   }
 
   return all
-    .filter((d) => d.names.some((n) => n.trim() === target))
+    .filter((d) => d.names.some((n) => targets.has(n.trim())))
     .sort((a, b) => cmp(a.date, b.date) || cmp(a.role, b.role))
     .slice(0, limit)
     .map((d) => ({ ...d, label: formatScheduleDate(d.date) }));

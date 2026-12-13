@@ -7,10 +7,15 @@ import {
   MAX_CALLS_PER_SYNC,
   calendarClientFromEnv,
   calendarStatus,
-  memberEmails,
   parseTimeRange,
   syncScheduleCalendar,
 } from '../src/data/schedule-calendar';
+import {
+  directoryEmails,
+  directoryNamesForEmail,
+  memberEmailHints,
+  saveDirectory,
+} from '../src/data/schedule-directory';
 import {
   type CalendarClient,
   type CalendarEvent,
@@ -114,8 +119,8 @@ describe('parseTimeRange', () => {
   });
 });
 
-describe('memberEmails', () => {
-  it('maps profile names to emails and drops names shared by two people', async () => {
+describe('schedule_directory 與 memberEmailHints', () => {
+  it('memberEmailHints maps unique profile names to emails and drops duplicate names', async () => {
     await createUser('王小明');
     await createUser('李小華');
     const [other] = await db()
@@ -123,17 +128,68 @@ describe('memberEmails', () => {
       .values({ email: 'other@example.com' })
       .returning();
     await db().insert(schema.profiles).values({ userId: other!.id, name: '李小華' });
-    const map = await memberEmails(env.DB);
-    expect(map.get('王小明')).toBe('王小明@example.com');
-    expect(map.has('李小華')).toBe(false);
+    const hints = await memberEmailHints(env.DB);
+    expect(hints['王小明']).toBe('王小明@example.com');
+    expect(hints['李小華']).toBeUndefined();
+  });
+
+  it('allows schedulers to read and save directory via API and resolves email to duty names', async () => {
+    const { cookie } = await setup();
+    await createUser('王小明');
+    const put = await api(
+      'PUT',
+      '/api/schedules/directory',
+      {
+        entries: [
+          { name: '王小明', email: 'Ming@Example.com' },
+          { name: '陳大文', email: '' },
+        ],
+      },
+      cookie,
+    );
+    expect(put.status).toBe(200);
+    const get = await exports.default.fetch(
+      new Request(`${BASE}/api/schedules/directory`, { headers: { Cookie: cookie } }),
+    );
+    expect(get.status).toBe(200);
+    const body = (await get.json()) as {
+      entries: Array<{ name: string; email: string }>;
+      memberHints: Record<string, string>;
+    };
+    expect(body.entries).toEqual([
+      { name: '王小明', email: 'ming@example.com' },
+      { name: '陳大文', email: '' },
+    ]);
+    expect(body.memberHints['王小明']).toBe('王小明@example.com');
+
+    const map = await directoryEmails(env.DB);
+    expect(map.get('王小明')).toBe('ming@example.com');
+    expect(map.has('陳大文')).toBe(false);
+    expect(await directoryNamesForEmail(env.DB, 'MING@example.com')).toEqual(['王小明']);
+
+    const bad = await api(
+      'PUT',
+      '/api/schedules/directory',
+      { entries: [{ name: '王小明', email: 'not-an-email' }] },
+      cookie,
+    );
+    expect(bad.status).toBe(400);
   });
 });
 
 describe('syncScheduleCalendar', () => {
-  it('invites the people serving, like the invitations sent by hand', async () => {
+  it('invites only the people listed in schedule_directory, ignoring unlinked member profiles', async () => {
     const { put } = await setup();
-    await createUser('王小明');
-    await createUser('陳大文');
+    // 即使官網會員有林美玲，未放進 schedule_directory 也不會盲猜寄出
+    await createUser('林美玲');
+    await saveDirectory(
+      env.DB,
+      [
+        { name: '王小明', email: '王小明@example.com' },
+        { name: '陳大文', email: '陳大文@example.com' },
+      ],
+      'admin@example.com',
+    );
     await put('2027-01-03', '司會', ['王小明']);
     await put('2027-01-03', '司琴', ['陳大文', '林美玲']);
     await put('2027-12-31', '司琴', ['陳大文']);
@@ -191,7 +247,11 @@ describe('syncScheduleCalendar', () => {
 
   it('only touches what changed, so nobody gets the same invitation twice', async () => {
     const { put } = await setup();
-    await createUser('王小明');
+    await saveDirectory(
+      env.DB,
+      [{ name: '王小明', email: '王小明@example.com' }],
+      'admin@example.com',
+    );
     await put('2027-01-03', '司會', ['王小明']);
     await put('2027-12-31', '司琴', ['林美玲']);
     const g = fakeClient();
@@ -203,7 +263,14 @@ describe('syncScheduleCalendar', () => {
     expect(g.calls).toEqual([]);
 
     // 補上 email 也算改動：更新活動，新加入的人才收到邀請
-    await createUser('林美玲');
+    await saveDirectory(
+      env.DB,
+      [
+        { name: '王小明', email: '王小明@example.com' },
+        { name: '林美玲', email: '林美玲@example.com' },
+      ],
+      'admin@example.com',
+    );
     await put('2027-01-03', '司會', ['李小華'], ['王小明']);
     const r = await syncScheduleCalendar(env.DB, 2027, g.client, ALL_DAY, NOW);
     expect(r).toMatchObject({ inserted: 0, updated: 2, removed: 0 });

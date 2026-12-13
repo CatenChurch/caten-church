@@ -11,6 +11,7 @@ beforeEach(async () => {
     [
       // schedule_years cascades to cells and the schedule_* config tables
       'DELETE FROM schedule_changes',
+      'DELETE FROM schedule_directory',
       'DELETE FROM schedule_members',
       'DELETE FROM schedule_years',
       'DELETE FROM setting_changes',

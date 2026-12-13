@@ -71,6 +71,13 @@
       "when": 1797163582081,
       "tag": "0009_luxuriant_whiplash",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797173020831,
+      "tag": "0010_volatile_husk",
+      "breakpoints": true
     }
   ]
 }
