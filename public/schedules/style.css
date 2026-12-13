@@ -681,3 +681,27 @@ progress {
     justify-items: start;
   }
 }
+
+/* 頁內確認框、提示框（src/app/schedule/dialog.ts），取代瀏覽器的 confirm()／alert() */
+.app-dialog {
+  background: var(--panel);
+  color: var(--fg);
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  padding: 20px 22px;
+  max-width: min(480px, calc(100vw - 32px));
+  box-shadow: var(--shadow);
+}
+.app-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.4);
+}
+.app-dialog-text {
+  margin: 0 0 16px;
+  white-space: pre-line;
+  line-height: 1.6;
+}
+.app-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
