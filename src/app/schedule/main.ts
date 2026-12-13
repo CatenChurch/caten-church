@@ -31,9 +31,11 @@ import {
   check,
   finishSolve,
   modelFor,
+  type DateRange,
   orphanCells,
   prepare,
   prepareSolve,
+  quarterRange,
 } from '../../schedule/pipeline';
 
 // ---------- 小工具 ----------
@@ -129,6 +131,29 @@ interface SolveState {
   error?: string;
 }
 
+type SolveScope = 'year' | 'q1' | 'q2' | 'q3' | 'q4' | 'custom';
+const SCOPE_NAME: Record<SolveScope, string> = {
+  year: '全年',
+  q1: '第一季',
+  q2: '第二季',
+  q3: '第三季',
+  q4: '第四季',
+  custom: '自訂日期',
+};
+
+/** 排班表單選的日期範圍 */
+function solveRange(): DateRange {
+  const f = state.solveForm;
+  if (f.scope === 'year') return {};
+  if (f.scope === 'custom') return { from: f.from || undefined, to: f.to || undefined };
+  return quarterRange(state.year, Number(f.scope.slice(1)));
+}
+
+function rangeText(r: DateRange) {
+  if (!r.from && !r.to) return '全年';
+  return `${r.from ? label(r.from) : '年初'}～${r.to ? label(r.to) : '年底'}`;
+}
+
 const state = {
   me: null as null | { email: string; name: string; role: 'admin' | 'scheduler' },
   years: [] as Array<{ year: number }>,
@@ -141,7 +166,15 @@ const state = {
   quarter: 1,
   editing: '' as string, // 正在編輯的格子 cellKey
   checkReport: null as Report | null,
-  solveForm: { roles: [] as string[], keep: [] as string[], time: 60 },
+  solveForm: {
+    roles: [] as string[],
+    keep: [] as string[],
+    time: 60,
+    /** 排哪段時間：全年、某一季，或自訂日期 */
+    scope: 'year' as SolveScope,
+    from: '',
+    to: '',
+  },
   solve: { running: false, phase: '', seconds: 0, best: null, bound: null, found: 0 } as SolveState,
   stop: null as null | (() => void),
   members: [] as Array<{
@@ -798,7 +831,9 @@ async function startSolve() {
   const f = state.solveForm;
   let job: SolveJob;
   try {
-    job = prepareSolve(prep, state.table, { roles: f.roles, keep: f.keep });
+    const range = solveRange();
+    if (range.from && range.to && range.from > range.to) return alert('開始日期要在結束日期之前');
+    job = prepareSolve(prep, state.table, { roles: f.roles, keep: f.keep, range });
   } catch (e) {
     return alert((e as Error).message);
   }
@@ -823,7 +858,7 @@ async function startSolve() {
             : `${f.time} 秒內找到的可行解`;
       const message = why + quality;
       const header =
-        `# ${state.year} 服事表排班結果\n\n- 這次排的崗位：${job.solveRoles.join('、')}\n- 保留表上已填的：${job.keepRoles.join('、')}\n- 結果：${message}` +
+        `# ${state.year} 服事表排班結果\n\n- 這次排的崗位：${job.solveRoles.join('、')}\n- 這次排的日期：${rangeText(job.range)}（範圍外的格子照表上保留）\n- 保留表上已填的：${job.keepRoles.join('、')}\n- 結果：${message}` +
         (relaxed ? '；**有「一定要」的規則做不到，見下方 ❌**' : '') +
         '\n';
       const { assignment, report } = finishSolve(prep, job, model, r.values, header);
@@ -879,7 +914,7 @@ async function writeBack() {
       changes: r.changes,
       action: 'solve',
       report: r.report.markdown,
-      summary: `排班寫回 ${r.changes.length} 格（${r.job.solveRoles.join('、')}）：${r.message}`,
+      summary: `排班寫回 ${r.changes.length} 格（${rangeText(r.job.range)}；${r.job.solveRoles.join('、')}）：${r.message}`,
     });
     await loadYear();
     state.solve = { running: false, phase: '', seconds: 0, best: null, bound: null, found: 0 };
@@ -1016,11 +1051,74 @@ function viewSolve() {
         ),
       ),
     ),
-    h('h3', {}, '要排的崗位裡，表上已經填好的要不要保留'),
+    h('h3', {}, '排哪段時間'),
+    h(
+      'div',
+      { class: 'checks' },
+      (Object.keys(SCOPE_NAME) as SolveScope[]).map((k) =>
+        h(
+          'label',
+          {},
+          h('input', {
+            type: 'radio',
+            name: 'solve-scope',
+            checked: f.scope === k,
+            disabled: s.running || undefined,
+            onchange: () => {
+              f.scope = k;
+              render();
+            },
+          }),
+          SCOPE_NAME[k],
+        ),
+      ),
+    ),
+    f.scope === 'custom'
+      ? h(
+          'div',
+          { class: 'checks' },
+          h(
+            'label',
+            {},
+            '從 ',
+            h('input', {
+              type: 'date',
+              value: f.from,
+              min: `${state.year}-01-01`,
+              max: `${state.year}-12-31`,
+              disabled: s.running || undefined,
+              onchange: (e: Event) => {
+                f.from = (e.target as HTMLInputElement).value;
+              },
+            }),
+          ),
+          h(
+            'label',
+            {},
+            '到 ',
+            h('input', {
+              type: 'date',
+              value: f.to,
+              min: `${state.year}-01-01`,
+              max: `${state.year}-12-31`,
+              disabled: s.running || undefined,
+              onchange: (e: Event) => {
+                f.to = (e.target as HTMLInputElement).value;
+              },
+            }),
+          ),
+        )
+      : null,
     h(
       'p',
       { class: 'muted' },
-      '勾了就不動表上已填的格子，只排空格。沒勾的會整年重排。手填崗位（領唱等）和這次不排的崗位一定保留。',
+      '範圍外的格子不會動，而且照樣算進每季次數、不連續等規則。例如只排第一季，第二到四季維持原樣。',
+    ),
+    h('h3', {}, '範圍內表上已經填好的要不要保留'),
+    h(
+      'p',
+      { class: 'muted' },
+      '勾了就不動範圍內已填的格子，只排空格；沒勾的會在範圍內重排。手填崗位（領唱等）和這次不排的崗位一定保留。',
     ),
     h(
       'div',
