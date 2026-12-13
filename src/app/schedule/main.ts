@@ -832,7 +832,8 @@ async function startSolve() {
   let job: SolveJob;
   try {
     const range = solveRange();
-    if (range.from && range.to && range.from > range.to) return alert('開始日期要在結束日期之前');
+    if (range.from && range.to && range.from > range.to)
+      throw new Error('開始日期要在結束日期之前');
     job = prepareSolve(prep, state.table, { roles: f.roles, keep: f.keep, range });
   } catch (e) {
     return alert((e as Error).message);
