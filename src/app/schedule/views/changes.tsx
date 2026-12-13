@@ -1,23 +1,14 @@
 /** @jsxImportSource hono/jsx/dom */
 // 「變更紀錄」頁：列出該年度的設定、服事表與指定格子修改紀錄。
-import { render, useEffect, useState } from 'hono/jsx/dom';
+import { useEffect, useState } from 'hono/jsx/dom';
+import type { ChangeRow } from '../../../schedule/api-types';
 import { label } from '../../../schedule/config';
-import { api, errorMessage } from '../api';
+import { errorMessage, useApi } from '../api';
 import { tell } from '../dialog';
 import { fmtTime } from '../time';
 
-export interface ChangeRow {
-  id: number;
-  at: string;
-  who: string;
-  action: string;
-  summary: string;
-  detail: string;
-}
-
 interface Props {
   year: number | null;
-  initial: ChangeRow[];
 }
 
 interface CellDiff {
@@ -61,16 +52,13 @@ export function prettyDetail(c: { action: string; detail: string }): string {
   }
 }
 
-/** 掛到舊的工作台畫面裡（其他頁還沒改成元件之前用）。 */
-export function mountChanges(el: HTMLElement, props: Props) {
-  render(<Changes {...props} />, el);
-}
-
 export function Changes(props: Props) {
-  const [rows, setRows] = useState(props.initial);
+  const api = useApi();
+  const [rows, setRows] = useState<ChangeRow[]>([]);
   useEffect(() => {
-    if (!props.initial.length && props.year) {
-      api<ChangeRow[]>('GET', `/years/${props.year}/changes`)
+    if (props.year) {
+      api
+        .listChanges(props.year)
         .then(setRows)
         .catch((e) => tell(errorMessage(e)));
     }

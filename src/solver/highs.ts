@@ -96,7 +96,7 @@ export function solveModel(
     }
     if (!values) return { status: 'none', values: null, objective: null, seconds };
     let obj = 0;
-    for (let i = 0; i < m.numCols; i++) obj += m.colCost[i] * values[i];
+    for (let i = 0; i < m.numCols; i++) obj += (m.colCost[i] ?? 0) * (values[i] ?? 0);
     return {
       status: st === S.optimal ? 'optimal' : 'feasible',
       values,

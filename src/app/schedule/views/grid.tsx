@@ -1,6 +1,6 @@
 /** @jsxImportSource hono/jsx/dom */
 // 服事表格子與季度分頁元件（「服事表」與「排班」預覽共用）。
-import { render, useEffect, useRef, useState } from 'hono/jsx/dom';
+import { useEffect, useRef, useState } from 'hono/jsx/dom';
 import type { Table } from '../../../schedule/cells';
 import { type Service, cellKey, label, serviceQuarter, splitNames } from '../../../schedule/config';
 import type { Prepared } from '../../../schedule/pipeline';
@@ -102,11 +102,6 @@ export interface GridProps {
   editable?: boolean;
   diff?: CellDiffMap;
   onSaveCell?: (service: Service, role: string, from: string[], next: string[]) => Promise<void>;
-}
-
-/** 掛到舊的工作台畫面裡（排班頁還沒改成元件之前用）。 */
-export function mountGrid(el: HTMLElement, props: GridProps) {
-  render(<ScheduleGrid {...props} />, el);
 }
 
 export function ScheduleGrid({ prep, q, table, editable, diff, onSaveCell }: GridProps) {

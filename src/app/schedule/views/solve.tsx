@@ -1,6 +1,7 @@
 /** @jsxImportSource hono/jsx/dom */
 // 「排班」頁：選擇崗位、日期範圍與時間上限，在瀏覽器 Web Worker 求解並預覽差異後寫回服事表。
-import { render, useRef, useState } from 'hono/jsx/dom';
+import { useRef, useState } from 'hono/jsx/dom';
+import type { CellPatch } from '../../../schedule/api-types';
 import type { Table } from '../../../schedule/cells';
 import type { Report } from '../../../schedule/check';
 import { cellKey, label } from '../../../schedule/config';
@@ -15,7 +16,7 @@ import {
   prepareSolve,
   quarterRange,
 } from '../../../schedule/pipeline';
-import { api, errorMessage } from '../api';
+import { errorMessage, useApi } from '../api';
 import { ask, tell } from '../dialog';
 import { onValue } from '../dom';
 import { QuarterTabs, ScheduleGrid } from './grid';
@@ -43,13 +44,6 @@ export interface SolveForm {
   to: string;
 }
 
-export interface SolveChange {
-  date: string;
-  role: string;
-  names: string[];
-  expect: string[];
-}
-
 export interface SolveResult {
   job: SolveJob;
   report: Report;
@@ -57,7 +51,7 @@ export interface SolveResult {
   relaxed: boolean;
   proposal: Table;
   snapshot: Table;
-  changes: SolveChange[];
+  changes: CellPatch[];
 }
 
 export interface RunningSolve {
@@ -193,6 +187,96 @@ export const runBrowserWorker: SolveRunner = (model, timeLimit, onProgress, onSt
     w.postMessage({ model, timeLimit });
   });
 
+function buildSolveResult(args: {
+  year: number;
+  prep: Prepared;
+  job: SolveJob;
+  model: LinearModel;
+  snapshot: Table;
+  values: Float64Array;
+  message: string;
+  relaxed: boolean;
+}): SolveResult {
+  const { year, prep, job, model, snapshot, values, message, relaxed } = args;
+  const header =
+    `# ${year} 服事表排班結果\n\n- 這次排的崗位：${job.solveRoles.join('、')}\n- 這次排的日期：${rangeText(job.range)}（範圍外的格子照表上保留）\n- 保留表上已填的：${job.keepRoles.join('、')}\n- 結果：${message}` +
+    (relaxed ? '；**有「一定要」的規則做不到，見下方 ❌**' : '') +
+    '\n';
+  const { assignment, report } = finishSolve(prep, job, model, values, header);
+  const proposal = assignmentToTable(prep, assignment);
+  const changes: CellPatch[] = [];
+  for (const [, cell] of job.cells) {
+    if (cell.locked !== null) continue;
+    const k = cellKey(cell.service.date, cell.role);
+    const to = proposal.get(k) ?? [];
+    const from = snapshot.get(k) ?? [];
+    if (!sameNames(to, from))
+      changes.push({ date: cell.service.date, role: cell.role, names: to, expect: from });
+  }
+  return { job, report, message, relaxed, proposal, snapshot, changes };
+}
+
+/** 執行兩輪求解（先嚴格遵守硬規則，無解時自動放鬆重排）。可獨立單元測試。 */
+export async function executeSolve(args: {
+  year: number;
+  prep: Prepared;
+  job: SolveJob;
+  snapshot: Table;
+  timeLimit: number;
+  runner: SolveRunner;
+  onPhase: (phase: string, seconds: number) => void;
+  onProgress: (patch: SolveProgressPatch) => void;
+  onStopHandle: (stop: (() => void) | null) => void;
+}): Promise<SolveState> {
+  const { year, prep, job, snapshot, timeLimit, runner, onPhase, onProgress, onStopHandle } = args;
+  let seconds = 0;
+  let why = '';
+
+  for (const relaxed of [false, true]) {
+    const phase = relaxed ? '「一定要」的規則互相衝突，改成盡量做到，重新排班中' : '排班中';
+    onPhase(phase, seconds);
+    const model = modelFor(prep, job, relaxed);
+    const r = await runner(
+      model,
+      timeLimit,
+      (patch) => {
+        if (patch.seconds !== undefined) seconds = patch.seconds;
+        onProgress(patch);
+      },
+      onStopHandle,
+    );
+    if (r.error) return { status: 'error', message: r.error };
+    if (r.values) {
+      const quality =
+        r.status === 'optimal'
+          ? '最佳解'
+          : r.stopped
+            ? `按停止時最好的解（${seconds.toFixed(0)} 秒）`
+            : `${timeLimit} 秒內找到的可行解`;
+      const result = buildSolveResult({
+        year,
+        prep,
+        job,
+        model,
+        snapshot,
+        values: r.values,
+        message: why + quality,
+        relaxed,
+      });
+      return { status: 'done', result };
+    }
+    if (r.stopped) {
+      return { status: 'error', message: '還沒找到任何解就停止了，請給它多一點時間' };
+    }
+    why =
+      r.status !== 'infeasible'
+        ? `${timeLimit} 秒內找不到全部做到的排法，改成盡量做到；`
+        : '「一定要」的規則互相衝突，改成盡量做到；';
+  }
+
+  return { status: 'error', message: '排不出來，請看設定和警告訊息' };
+}
+
 export interface SolveViewProps {
   year: number;
   quarter: number;
@@ -209,19 +293,14 @@ export interface SolveViewProps {
   onFailWrite: (err: unknown) => Promise<void>;
 }
 
-/** 掛到舊的工作台畫面裡（其他頁還沒改成元件之前用）。 */
-export function mountSolve(el: HTMLElement, props: SolveViewProps) {
-  render(<SolveView {...props} />, el);
-}
-
 export function SolveView(props: SolveViewProps) {
+  const api = useApi();
   const { year, prep, table } = props;
   const runner = props.runSolve ?? runBrowserWorker;
   const [quarter, setQuarter] = useState(props.quarter);
   const [form, setFormState] = useState<SolveForm>(props.initialForm);
   const [solve, setSolveState] = useState<SolveState>(props.initialSolve);
   const stopRef = useRef<(() => void) | null>(null);
-  const secondsRef = useRef(0);
 
   const updateForm = (patch: Partial<SolveForm>) => {
     setFormState((cur) => {
@@ -248,86 +327,31 @@ export function SolveView(props: SolveViewProps) {
       return;
     }
 
-    const snapshot: Table = new Map(table);
-    secondsRef.current = 0;
-    let why = '';
-    let workerError: string | undefined;
-
-    for (const relaxed of [false, true]) {
-      const phase = relaxed ? '「一定要」的規則互相衝突，改成盡量做到，重新排班中' : '排班中';
-      setSolve({
-        status: 'running',
-        phase,
-        seconds: secondsRef.current,
-        best: null,
-        bound: null,
-        found: 0,
-      });
-      const model = modelFor(prep, job, relaxed);
-      const r = await runner(
-        model,
-        form.time,
-        (patch) => {
-          if (patch.seconds !== undefined) secondsRef.current = patch.seconds;
-          setSolveState((cur) => {
-            if (cur.status !== 'running') return cur;
-            return {
-              ...cur,
-              seconds: patch.seconds ?? cur.seconds,
-              best: patch.best !== undefined ? patch.best : cur.best,
-              bound: patch.bound !== undefined ? patch.bound : cur.bound,
-              found: cur.found + (patch.foundDelta ?? 0),
-            };
-          });
-        },
-        (stop) => {
-          stopRef.current = stop;
-        },
-      );
-      if (r.error) {
-        workerError = r.error;
-        break;
-      }
-      if (r.values) {
-        const quality =
-          r.status === 'optimal'
-            ? '最佳解'
-            : r.stopped
-              ? `按停止時最好的解（${secondsRef.current.toFixed(0)} 秒）`
-              : `${form.time} 秒內找到的可行解`;
-        const message = why + quality;
-        const header =
-          `# ${year} 服事表排班結果\n\n- 這次排的崗位：${job.solveRoles.join('、')}\n- 這次排的日期：${rangeText(job.range)}（範圍外的格子照表上保留）\n- 保留表上已填的：${job.keepRoles.join('、')}\n- 結果：${message}` +
-          (relaxed ? '；**有「一定要」的規則做不到，見下方 ❌**' : '') +
-          '\n';
-        const { assignment, report } = finishSolve(prep, job, model, r.values, header);
-        const proposal = assignmentToTable(prep, assignment);
-        const changes: SolveChange[] = [];
-        for (const [, cell] of job.cells) {
-          if (cell.locked !== null) continue;
-          const k = cellKey(cell.service.date, cell.role);
-          const to = proposal.get(k) ?? [];
-          const from = snapshot.get(k) ?? [];
-          if (!sameNames(to, from))
-            changes.push({ date: cell.service.date, role: cell.role, names: to, expect: from });
-        }
-        setSolve({
-          status: 'done',
-          result: { job, report, message, relaxed, proposal, snapshot, changes },
-        });
-        return;
-      }
-      if (r.stopped) {
-        setSolve({ status: 'error', message: '還沒找到任何解就停止了，請給它多一點時間' });
-        return;
-      }
-      why =
-        r.status !== 'infeasible'
-          ? `${form.time} 秒內找不到全部做到的排法，改成盡量做到；`
-          : '「一定要」的規則互相衝突，改成盡量做到；';
-    }
-
-    setSolve({ status: 'error', message: workerError ?? '排不出來，請看設定和警告訊息' });
+    const finalState = await executeSolve({
+      year,
+      prep,
+      job,
+      snapshot: new Map(table),
+      timeLimit: form.time,
+      runner,
+      onPhase: (phase, seconds) =>
+        setSolve({ status: 'running', phase, seconds, best: null, bound: null, found: 0 }),
+      onProgress: (patch) =>
+        setSolveState((cur) => {
+          if (cur.status !== 'running') return cur;
+          return {
+            ...cur,
+            seconds: patch.seconds ?? cur.seconds,
+            best: patch.best !== undefined ? patch.best : cur.best,
+            bound: patch.bound !== undefined ? patch.bound : cur.bound,
+            found: cur.found + (patch.foundDelta ?? 0),
+          };
+        }),
+      onStopHandle: (stop) => {
+        stopRef.current = stop;
+      },
+    });
+    setSolve(finalState);
   };
 
   const writeBack = async (r: SolveResult) => {
@@ -345,7 +369,7 @@ export function SolveView(props: SolveViewProps) {
       return;
     }
     try {
-      await api('PATCH', `/years/${year}/cells`, {
+      await api.patchCells(year, {
         changes: r.changes,
         action: 'solve',
         report: r.report.markdown,

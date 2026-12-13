@@ -1,22 +1,11 @@
 /** @jsxImportSource hono/jsx/dom */
 // 檢查報告元件（「檢查」頁與「排班」結果共用）。
-import { render } from 'hono/jsx/dom';
 import type { Report } from '../../../schedule/check';
 
 interface ReportProps {
   year: number;
   report: Report;
   onDownload: (name: string, content: BlobPart, type: string) => void;
-}
-
-/** 掛到舊的工作台畫面裡（其他頁還沒改成元件之前用）。 */
-export function mountReport(el: HTMLElement, props: ReportProps) {
-  render(<ReportView {...props} />, el);
-}
-
-/** 掛載「檢查」頁。 */
-export function mountCheck(el: HTMLElement, props: ReportProps) {
-  render(<CheckView {...props} />, el);
 }
 
 export function ReportView({ year, report: rep, onDownload }: ReportProps) {

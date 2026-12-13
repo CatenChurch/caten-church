@@ -1,26 +1,17 @@
 /** @jsxImportSource hono/jsx/dom */
 // 「服事表」頁：按季檢視與點格編輯、匯出 CSV／Excel、整批匯入預覽、發送 Google 行事曆邀請。
-import { render, useState } from 'hono/jsx/dom';
+import { useState } from 'hono/jsx/dom';
 import readExcelFile from 'read-excel-file/browser';
 import writeXlsxFile from 'write-excel-file/browser';
+import type { CalendarStatus } from '../../../schedule/api-types';
 import type { Table } from '../../../schedule/cells';
 import { type Service, cellKey, label } from '../../../schedule/config';
 import { type Prepared, orphanCells } from '../../../schedule/pipeline';
-import { ApiError, api, errorMessage } from '../api';
+import { ApiError, errorMessage, useApi } from '../api';
 import { ask, tell } from '../dialog';
 import { type Grid, type ImportDiff, diffImport, parseCsv } from '../importer';
 import { fmtTime } from '../time';
 import { QuarterTabs, ScheduleGrid, namesAt, servicesIn } from './grid';
-
-export interface CalendarStatus {
-  enabled: boolean;
-  account: string | null;
-  syncedAt: string | null;
-  summary: string | null;
-  pending: number;
-  missing: string[];
-  error: string | null;
-}
 
 interface ImportState {
   name: string;
@@ -42,11 +33,6 @@ export interface TableViewProps {
   onCellSaved: (date: string, role: string, next: string[], flash: string) => void;
   onReloadYear: () => Promise<Table>;
   onFailWrite: (err: unknown) => Promise<void>;
-}
-
-/** 掛到舊的工作台畫面裡（其他頁還沒改成元件之前用）。 */
-export function mountTable(el: HTMLElement, props: TableViewProps) {
-  render(<TableView {...props} />, el);
 }
 
 function quarterRows(prep: Prepared, table: Table, q: number): string[][] {
@@ -76,6 +62,7 @@ interface CalendarBarProps {
 }
 
 function CalendarBar({ year, calendar, onCalendarChange, onFlash }: CalendarBarProps) {
+  const api = useApi();
   const [busy, setBusy] = useState(false);
   if (!calendar?.enabled) return null;
 
@@ -92,7 +79,7 @@ function CalendarBar({ year, calendar, onCalendarChange, onFlash }: CalendarBarP
     if (!(await ask(msg))) return;
     setBusy(true);
     try {
-      const next = await api<CalendarStatus>('POST', `/years/${year}/calendar/sync`);
+      const next = await api.syncCalendar(year);
       onCalendarChange(next);
       onFlash(
         next.error ? `發送失敗：${next.error}` : `已發送到 Google 行事曆：${next.summary ?? ''}`,
@@ -202,6 +189,7 @@ function ImportPanel({ imp, onToggleClearBlanks, onSubmit, onCancel }: ImportPan
 }
 
 export function TableView(props: TableViewProps) {
+  const api = useApi();
   const { year, prep, table } = props;
   const [quarter, setQuarter] = useState(props.quarter);
   const [calendar, setCalendar] = useState(props.calendar);
@@ -234,7 +222,7 @@ export function TableView(props: TableViewProps) {
             wrap: true,
           })),
         ),
-        columns: [{ width: 10 }, ...rows[0].slice(1).map(() => ({ width: 9 }))],
+        columns: [{ width: 10 }, ...(rows[0]?.slice(1) ?? []).map(() => ({ width: 9 }))],
         stickyRowsCount: 2,
         stickyColumnsCount: 1,
       };
@@ -276,7 +264,7 @@ export function TableView(props: TableViewProps) {
       return;
     }
     try {
-      await api('PATCH', `/years/${year}/cells`, {
+      await api.patchCells(year, {
         changes: changes.map((c) => ({ date: c.date, role: c.role, names: c.to, expect: c.from })),
         summary: `匯入 ${changes.length} 格（${imp.name}）`.slice(0, 200),
       });
@@ -284,26 +272,26 @@ export function TableView(props: TableViewProps) {
       await props.onReloadYear();
       props.onFlash(`已匯入 ${changes.length} 格`);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
-        await tell(`${e.message}\n\n已經重新載入，請再確認一次預覽。`);
-        const latestTable = await props.onReloadYear();
-        setImp((cur) =>
-          cur
-            ? {
-                ...cur,
-                diff: diffImport(cur.grids, prep, latestTable, { clearBlanks: cur.clearBlanks }),
-              }
-            : null,
-        );
-      } else {
+      if (!(e instanceof ApiError && e.status === 409)) {
         await props.onFailWrite(e);
+        return;
       }
+      await tell(`${e.message}\n\n已經重新載入，請再確認一次預覽。`);
+      const latestTable = await props.onReloadYear();
+      setImp((cur) =>
+        cur
+          ? {
+              ...cur,
+              diff: diffImport(cur.grids, prep, latestTable, { clearBlanks: cur.clearBlanks }),
+            }
+          : null,
+      );
     }
   };
 
   const saveCell = async (s: Service, role: string, from: string[], next: string[]) => {
     try {
-      await api('PATCH', `/years/${year}/cells`, {
+      await api.patchCells(year, {
         changes: [
           { date: s.date, role, names: next, expect: table.get(cellKey(s.date, role)) ?? [] },
         ],
