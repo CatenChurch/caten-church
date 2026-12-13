@@ -1,6 +1,5 @@
 // 讀寫一年的排班設定（表單格式 ↔ schedule_* 資料表）。
-// 規則：資料表是設定唯一的正本。YAML 只是匯出入的格式，不存。
-// schedule_years.config_yaml 只有建立資料表之前的舊年度才有，第一次讀時拆進資料表後清成空字串。
+// 規則：資料表是設定唯一的正本。
 // 指定格子不在這裡，在服事表的格子裡（見 schedule-sheet.ts）。
 import { asc, desc, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
@@ -240,7 +239,7 @@ export async function saveForm(
   const results = await d1.batch([
     d1
       .prepare(
-        "UPDATE schedule_years SET config_yaml = '', version = version + 1, updated_at = ?, updated_by = ?, normalized_at = ? WHERE year = ? AND version = ?",
+        'UPDATE schedule_years SET version = version + 1, updated_at = ?, updated_by = ?, normalized_at = ? WHERE year = ? AND version = ?',
       )
       .bind(nowIso, who, nowIso, f.year, expectVersion),
     ...replaceRows(d1, f, guard),
@@ -269,7 +268,7 @@ export async function createYear(
   const res = await d1.batch([
     d1
       .prepare(
-        "INSERT INTO schedule_years (year, config_yaml, updated_at, updated_by, normalized_at) VALUES (?, '', ?, ?, ?) ON CONFLICT (year) DO NOTHING",
+        'INSERT INTO schedule_years (year, updated_at, updated_by, normalized_at) VALUES (?, ?, ?, ?) ON CONFLICT (year) DO NOTHING',
       )
       .bind(f.year, nowIso, who, nowIso),
     ...replaceRows(d1, f, guard),
@@ -290,7 +289,6 @@ export async function getYearRow(d1: D1Database, year: number) {
   const [y] = await drizzle(d1)
     .select({
       year: scheduleYears.year,
-      configYaml: scheduleYears.configYaml,
       version: scheduleYears.version,
       updatedAt: scheduleYears.updatedAt,
       updatedBy: scheduleYears.updatedBy,

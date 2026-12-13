@@ -156,15 +156,10 @@ export const scheduleMembers = sqliteTable('schedule_members', {
 
 /**
  * One row per year; `version` guards concurrent config edits.
- * The `schedule_*` tables below are the only copy of the configuration (edited with the workbench
- * forms); YAML is generated from them for export and never stored.
- * `config_yaml` only matters for years created before the tables existed (`normalized_at` null):
- * on first read it is split into the tables and cleared to ''. Kept NOT NULL on purpose: making it
- * nullable needs a table rebuild, and on D1 dropping schedule_years would cascade-delete every year.
+ * The `schedule_*` tables below are the single source of truth for schedule configuration.
  */
 export const scheduleYears = sqliteTable('schedule_years', {
   year: integer('year').primaryKey(),
-  configYaml: text('config_yaml').notNull(),
   version: integer('version').notNull().default(1),
   updatedAt: text('updated_at').notNull().default(now),
   updatedBy: text('updated_by'),

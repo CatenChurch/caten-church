@@ -6,5 +6,8 @@ allowBuilds:
 # write-excel-file → archiver-node@8 → readdir-glob@3 still asks for minimatch ^10, which has
 # advisories fixed only in 11.0.10. Dependabot can't bump it inside that range, so force it here.
 # (Only the Node build of write-excel-file uses archiver; the browser build doesn't.)
+# drizzle-kit → @esbuild-kit/core-utils still pins esbuild 0.18.x (advisory fixed in >=0.25.0);
+# unify on the repo's esbuild ^0.28.2.
 overrides:
+  esbuild: ^0.28.2
   minimatch: ^11.0.10
