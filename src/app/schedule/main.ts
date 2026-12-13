@@ -161,6 +161,17 @@ const state = {
   }>,
   flash: '' as string,
   fatal: '' as string,
+  /** Google 行事曆邀請狀態；後台沒連結教會帳號時 enabled 是 false */
+  calendar: null as null | {
+    enabled: boolean;
+    account: string | null;
+    syncedAt: string | null;
+    summary: string | null;
+    pending: number;
+    missing: string[];
+    error: string | null;
+  },
+  calendarBusy: false,
   /** 匯入 Excel／CSV 的預覽；送出或取消後清掉 */
   importing: null as null | {
     name: string;
@@ -206,6 +217,10 @@ async function loadYear() {
     state.prepError = (e as Error).message;
   }
   state.checkReport = null;
+  state.calendar = await api<NonNullable<typeof state.calendar>>(
+    'GET',
+    `/years/${state.year}/calendar`,
+  ).catch(() => null);
 }
 
 // ---------- 服事表格子 ----------
@@ -503,6 +518,59 @@ async function exportXlsx() {
   });
   const blob = await writeXlsxFile(sheets).toBlob();
   download(`${state.year}服事表.xlsx`, blob, blob.type);
+}
+
+// ---------- Google 行事曆 ----------
+async function syncCalendarNow() {
+  const msg =
+    '要用教會帳號把今天以後的服事送到 Google 行事曆嗎？\n' +
+    '新排到的同工會收到邀請，有改動的會收到更新通知，被拿掉的會收到取消通知；沒改的不會再寄。';
+  if (!confirm(msg)) return;
+  state.calendarBusy = true;
+  render();
+  try {
+    state.calendar = await api('POST', `/years/${state.year}/calendar/sync`);
+    setFlash(
+      state.calendar?.error
+        ? `發送失敗：${state.calendar.error}`
+        : `已發送到 Google 行事曆：${state.calendar?.summary ?? ''}`,
+    );
+  } catch (e) {
+    alert((e as Error).message);
+  }
+  state.calendarBusy = false;
+  render();
+}
+
+function calendarBar() {
+  const cal = state.calendar;
+  if (!cal?.enabled) return null;
+  const status = cal.error
+    ? `上次發送失敗：${cal.error}`
+    : cal.syncedAt
+      ? `上次發送 ${fmtTime(cal.syncedAt)}（${cal.summary}${cal.pending ? `，還有 ${cal.pending} 場沒送完，請再按一次` : ''}）`
+      : '還沒發送過';
+  return h(
+    'div',
+    {},
+    h(
+      'p',
+      { class: cal.error || cal.pending ? 'warn' : 'muted' },
+      `服事邀請（${cal.account}）：排好後按一次就會寄給同工。${status} `,
+      h(
+        'button',
+        { class: 'ghost', onclick: syncCalendarNow, disabled: state.calendarBusy || undefined },
+        state.calendarBusy ? '發送中…' : '發送到行事曆',
+      ),
+    ),
+    cal.missing.length
+      ? h(
+          'p',
+          { class: 'warn' },
+          `這些名字對不到會員 email，不會收到邀請：${cal.missing.join('、')}`,
+        )
+      : null,
+  );
 }
 
 // ---------- 匯入 ----------
@@ -878,6 +946,7 @@ function viewTable() {
       h('button', { class: 'ghost', onclick: () => exportXlsx() }, '匯出 Excel（全年）'),
       h('button', { class: 'ghost', onclick: pickImportFile }, '匯入 Excel／CSV'),
     ),
+    calendarBar(),
     importPanel(),
     h(
       'p',

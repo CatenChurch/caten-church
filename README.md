@@ -46,6 +46,7 @@ pnpm format
 - [x] 每月 25 號寄下月壽星名單給管理員（Cloudflare Email Sending 原生 `send_email` binding；Workers Free 方案需將每位管理員信箱加入 Cloudflare 已驗證目的地）
 - [x] 後台：會友（搜尋、檢視、編輯、匯出 CSV、設為管理員、合併重複帳號）、週報管理（PDF 上傳到 R2，上限 10 MB）、站台設定（含修改紀錄與 logo、favicon、頁首背景圖上傳）
 - [x] 主日服事表與排班工作台（2026-12-07 併入主站，取代獨立 `serve.caten-church.org`）：公開服事表 `/schedules`、會員中心「我的服事」`/account/schedules`、排班工作台 `/schedules/manage` 與 RESTful API `/api/schedules/*`（瀏覽器 Web Worker 跑 HiGHS 排班，共用主站 Google／LINE 登入）
+- [x] 服事表發送 Google 行事曆邀請（教會帳號 OAuth 授權；工作台按「發送到行事曆」才寄，只送有改動的，見下方設定步驟）
 - [x] 排班設定改成分區表單（不能服事、行事曆、指定格子、規則、群組、崗位、特別聚會），存在 `schedule_*` 資料表；排班者可以改不能服事／行事曆／指定格子，任何成員可以用中文提出規則（待處理），YAML 改為自動產生、保留在「進階」匯出入
 - [ ] 相簿 `/albums`（PR 審核中）：只列出 Google 相簿的分享連結並自動抓封面，照片仍放在 Google 相簿。後台 `/admin/albums` 會在活動滿一個月時提醒到 Google 相簿關閉「協作」，關閉後按「已鎖定」記錄。Google 已停止開放相簿分享 API，所以關閉協作只能手動做
 - [x] `sitemap.xml`、`robots.txt`、Google Search Console 驗證網址
@@ -95,9 +96,19 @@ pnpm run deploy
 
 接著用 `pnpm exec wrangler secret put <名稱>` 設定金鑰（名稱與來源見 `.dev.vars.example`）：
 
-- `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`：callback 是 `https://<網域>/auth/google/callback`
+- `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`：callback 是 `https://<網域>/auth/google/callback`（服事邀請另外要加 `https://<網域>/admin/calendar/callback`）
 - `LINE_CHANNEL_ID`、`LINE_CHANNEL_SECRET`：callback 是 `https://<網域>/auth/line/callback`
 - `FACEBOOK_APP_ID`、`FACEBOOK_APP_SECRET`：要用舊站同一個 Facebook app，舊會友才對得回帳號
+
+### 服事邀請（Google 行事曆，選用）
+
+排好服事表後，在工作台按「發送到行事曆」，就用教會的 Google 帳號把今天以後每場有人服事的聚會寫進行事曆，並邀請當天服事的同工：標題「【服事】12/13 待降三／聖餐」、整天的活動、前一天下午 5 點提醒、看不到其他受邀的人。之後再按，只有改動的聚會會寄更新或取消通知。服務帳戶在一般 Gmail 帳號下不能邀請人，所以改用教會帳號授權。
+
+1. 在 Google 登入用的那個 OAuth 用戶端所在的 Google Cloud 專案啟用 Google Calendar API。
+2. 那個 OAuth 用戶端的「已授權的重新導向 URI」加入 `https://<網域>/admin/calendar/callback`。OAuth 同意畫面若還在「測試」狀態，建議發布為正式版：測試狀態的授權 7 天就會失效；正式版沒送審時，連結會看到「Google 尚未驗證這個應用程式」，按「進階」繼續即可。
+3. 用教會帳號登入官網的管理員帳號，到後台 →「Google 行事曆」→「用教會 Google 帳號連結」，同意「查看及編輯所有日曆中的活動」。
+4. （選用）後台 → 站台設定 →「服事邀請」：行事曆 ID 留空＝教會帳號的主要行事曆；主日和特別聚會時間留空就是整天的活動。
+5. 同工要在會員資料填好跟服事表一樣的姓名、用有 email 的帳號登入過，才收得到邀請；對不到的名字會列在工作台上。一次最多送 20 場，沒送完的再按一次。
 
 寄信改用 Cloudflare Email Sending（`wrangler email sending enable caten-church.org` 與 `wrangler.jsonc` 的 `send_email` binding），不需額外金鑰；Workers Free 方案下，新增管理員時需一併將其信箱加入 Cloudflare Email Routing 目的地地址並完成驗證。
 

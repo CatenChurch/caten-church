@@ -2,7 +2,13 @@ import { asc, desc, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
-import type { AppContext, AppEnv } from '../app';
+import { getSettings, type AppContext, type AppEnv } from '../app';
+import {
+  calendarClientFromEnv,
+  calendarSettings,
+  calendarStatus,
+  syncScheduleCalendar,
+} from '../data/schedule-calendar';
 import {
   displayActors,
   resolveScheduleActor,
@@ -440,6 +446,30 @@ schedulesApi.patch('/years/:year/cells', async (c) => {
   );
   await c.env.DB.batch(stmts);
   return c.json({ ok: true, written: b.changes.length });
+});
+
+/**
+ * 行事曆狀態，以及「發送到行事曆」（排班者和管理員都可以）。不在每次存檔時自動送，
+ * 免得排班途中一直寄邀請和更新通知給同工；排好之後按一次就好。
+ */
+schedulesApi.get('/years/:year/calendar', async (c) => {
+  await requireActor(c);
+  const year = parseYear(c.req.param('year'));
+  const cal = await calendarClientFromEnv(c.env, await getSettings(c));
+  return c.json(await calendarStatus(c.env.DB, year, cal?.account ?? null));
+});
+
+schedulesApi.post('/years/:year/calendar/sync', async (c) => {
+  await requireActor(c);
+  const year = parseYear(c.req.param('year'));
+  await getYearRow(c.env.DB, year).then((y) => {
+    if (!y) throw new ApiError(404, `沒有 ${year} 年的資料`);
+  });
+  const s = await getSettings(c);
+  const cal = await calendarClientFromEnv(c.env, s);
+  if (!cal) throw new ApiError(400, '還沒在後台連結教會的 Google 行事曆');
+  await syncScheduleCalendar(c.env.DB, year, cal.client, calendarSettings(s));
+  return c.json(await calendarStatus(c.env.DB, year, cal.account));
 });
 
 schedulesApi.get('/years/:year/changes', async (c) => {

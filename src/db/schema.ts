@@ -322,3 +322,41 @@ export const scheduleChanges = sqliteTable(
   },
   (t) => [index('schedule_changes_year').on(t.year, t.id)],
 );
+
+/** 服事表同步到 Google 行事曆：每場聚會對應的活動，`hash` 沒變就不再呼叫 API。 */
+export const scheduleCalendarEvents = sqliteTable(
+  'schedule_calendar_events',
+  {
+    year: yearRef(),
+    date: text('date').notNull(),
+    eventId: text('event_id').notNull(),
+    hash: text('hash').notNull(),
+    syncedAt: text('synced_at').notNull().default(now),
+  },
+  (t) => [primaryKey({ columns: [t.year, t.date] })],
+);
+
+/** 每一年最後一次同步的結果，工作台顯示用。 */
+export const scheduleCalendarSync = sqliteTable('schedule_calendar_sync', {
+  year: yearRef().primaryKey(),
+  syncedAt: text('synced_at').notNull().default(now),
+  /** 例如「新增 3、更新 1、刪除 0」 */
+  summary: text('summary').notNull(),
+  /** 這次沒做完的筆數（每次最多呼叫 40 次 API） */
+  pending: integer('pending').notNull().default(0),
+  /** 找不到 email、沒寄到邀請的名字（JSON 陣列） */
+  missing: text('missing'),
+  error: text('error'),
+});
+
+/**
+ * 教會 Google 帳號（catenforjesus）授權官網寫入行事曆並寄邀請。只有一列（id = 1）。
+ * refresh token 只有後台「連結 Google 行事曆」寫入，畫面上不會顯示。
+ */
+export const googleCalendarAuth = sqliteTable('google_calendar_auth', {
+  id: integer('id').primaryKey(),
+  email: text('email').notNull(),
+  refreshToken: text('refresh_token').notNull(),
+  connectedAt: text('connected_at').notNull().default(now),
+  connectedBy: integer('connected_by').references(() => users.id, { onDelete: 'set null' }),
+});

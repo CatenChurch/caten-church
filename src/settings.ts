@@ -35,6 +35,11 @@ export const DEFAULT_SETTINGS = {
   tithingAccount: '00141211139150',
   /** Google Analytics measurement id; empty disables the tag. */
   gaMeasurementId: '',
+  /** 服事邀請寫進的 Google 行事曆 ID；留空＝後台連結的帳號的主要行事曆。 */
+  scheduleCalendarId: '',
+  /** 留空就是整天的活動（跟之前手動發的邀請一樣）。 */
+  scheduleCalendarSundayTime: '',
+  scheduleCalendarExtraTime: '',
 } as const;
 
 export type SettingKey = keyof typeof DEFAULT_SETTINGS;
@@ -102,6 +107,15 @@ export const SETTING_GROUPS: {
       { key: 'heroImageUrl', label: '首頁主視覺圖網址' },
       { key: 'shareImageUrl', label: '分享預覽圖網址' },
       { key: 'gaMeasurementId', label: 'Google Analytics 評估 ID（例如 G-XXXXXXXXXX）' },
+    ],
+  },
+  {
+    title: '服事邀請（Google 行事曆）',
+    note: '先到後台「Google 行事曆」用教會帳號連結一次。排好服事表後，在工作台按「發送到行事曆」，就會用教會帳號邀請當天服事的同工（依會員資料的姓名對到 email）。行事曆 ID 留空＝教會帳號的主要行事曆。時間格式例如 09:50-11:30，留空或寫錯就是整天的活動。',
+    fields: [
+      { key: 'scheduleCalendarId', label: '行事曆 ID（留空＝主要行事曆）' },
+      { key: 'scheduleCalendarSundayTime', label: '主日服事時間' },
+      { key: 'scheduleCalendarExtraTime', label: '特別聚會時間' },
     ],
   },
 ];
