@@ -230,7 +230,13 @@ export const scheduleRolePeople = sqliteTable(
 /** 行事曆：`name` may hold several tags joined by `/` (`復活節/聖餐`). */
 export const scheduleEvents = sqliteTable(
   'schedule_events',
-  { year: yearRef(), date: text('date').notNull(), name: text('name').notNull() },
+  {
+    year: yearRef(),
+    date: text('date').notNull(),
+    name: text('name').notNull(),
+    /** 1：這個主日停止聚會（不排班、不檢查），name 可以是原因或空字串 */
+    noService: integer('no_service', { mode: 'boolean' }).notNull().default(false),
+  },
   (t) => [primaryKey({ columns: [t.year, t.date] })],
 );
 

@@ -34,7 +34,7 @@ const CONFIG: FormConfig = {
     { name: '司會', count: 1, input: false, weekly: true, pool: ['王小明', '李小華'], manual: [] },
     { name: '司琴', count: 1, input: false, weekly: true, pool: ['陳大文', '林美玲'], manual: [] },
   ],
-  events: [{ date: '2027-01-03', name: '新年主日' }],
+  events: [{ date: '2027-01-03', name: '新年主日', noService: false }],
   unavailable: [],
   extraServices: [
     {

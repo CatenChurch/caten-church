@@ -550,9 +550,9 @@ export function ConfigView(props: ConfigViewProps) {
       {renderSection('events', {
         title: '行事曆',
         intro:
-          '有節日的主日。規則會照節日名稱判斷，例如名稱裡有「聖餐」就套用聖餐的規則；同一天有兩個節日用「/」分開。',
+          '有節日的主日。規則會照節日名稱判斷，例如名稱裡有「聖餐」就套用聖餐的規則；同一天有兩個節日用「/」分開。主日停止聚會（例如改到週六合併聚會）就勾「不聚會」：服事表不會有那一欄，排班不排、檢查也不算；那天如果已經有人，要先把格子清掉。',
         fields: EVENT_FIELDS,
-        blank: () => ({ date: '', name: '' }),
+        blank: () => ({ date: '', name: '', noService: false }),
       })}
 
       <SectionEditor<FixedRow>

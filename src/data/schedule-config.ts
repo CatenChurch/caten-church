@@ -100,7 +100,7 @@ export async function readForm(d1: D1Database, year: number): Promise<FormConfig
       pool: peopleOf(r.name, 'pool'),
       manual: peopleOf(r.name, 'manual'),
     })),
-    events: events.map((e) => ({ date: e.date, name: e.name })),
+    events: events.map((e) => ({ date: e.date, name: e.name, noService: e.noService })),
     unavailable: unavailable.map((u) => ({
       person: u.person,
       when: u.when,
@@ -178,8 +178,8 @@ function replaceRows(d1: D1Database, f: FormConfig, guard: Guard) {
   );
   insert(
     'schedule_events',
-    ['date', 'name'],
-    f.events.map((e) => [e.date, name(e.name)]),
+    ['date', 'name', 'no_service'],
+    f.events.map((e) => [e.date, name(e.name), e.noService ? 1 : 0]),
   );
   insert(
     'schedule_unavailable',

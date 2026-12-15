@@ -22,6 +22,7 @@ import { createYear, getYearRow, listYears, loadYear, saveForm } from '../data/s
 import { listDirectory, memberEmailHints, saveDirectory } from '../data/schedule-directory';
 import { readCells, replaceFixed, saveFixed, writeCells } from '../data/schedule-sheet';
 import { label } from '../schedule/config';
+import { noServiceConflicts, noServiceMessage } from '../schedule/sheet';
 import {
   type FixedRow,
   type FormConfig,
@@ -143,6 +144,8 @@ async function saveOrConflict(
   summary: string,
   also?: Parameters<typeof saveForm>[5],
 ) {
+  const blocked = noServiceConflicts(form, await readCells(c.env.DB, form.year));
+  if (blocked.length) throw new ApiError(400, noServiceMessage(blocked));
   const ok = await saveForm(c.env.DB, form, who, version, summary, also);
   if (!ok) throw new ApiError(409, '設定在你編輯的時候被別人改過了，請重新載入再改');
   return version + 1;
@@ -341,6 +344,11 @@ schedulesApi.patch('/years/:year/cells', async (c) => {
     }
   }
 
+  if (form) {
+    const blocked = noServiceConflicts(form, b.changes);
+    if (blocked.length) throw new ApiError(400, noServiceMessage(blocked));
+  }
+
   const res = await writeCells(c.env.DB, year, b.changes, actor.email, {
     action: b.action === 'solve' ? 'solve' : 'cells',
     summary: String(b.summary ?? '').slice(0, 200),
@@ -377,6 +385,9 @@ schedulesApi.put('/years/:year/fixed', async (c) => {
     items: coerceFixed(b.items, year, roles),
     expect: coerceFixed(b.expect ?? [], year, roles),
   }));
+
+  const blocked = noServiceConflicts(form, items);
+  if (blocked.length) throw new ApiError(400, noServiceMessage(blocked));
 
   const res = await saveFixed(c.env.DB, year, items, expect, actor.email, b.summary?.slice(0, 200));
   if (!res.ok) throw new ApiError(409, '指定格子在你編輯的時候被別人改過了，請重新載入再改');

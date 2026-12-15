@@ -123,11 +123,19 @@ export const EVENT_FIELDS: Array<Field<EventRow>> = [
   {
     kind: 'text',
     label: '節日',
-    placeholder: '例如：復活節/聖餐',
+    placeholder: '例如：復活節/聖餐；不聚會可寫原因',
     wide: true,
     get: (r) => r.name,
     set: (r, v) => {
       r.name = v;
+    },
+  },
+  {
+    kind: 'check',
+    label: '不聚會',
+    get: (r) => r.noService,
+    set: (r, v) => {
+      r.noService = v;
     },
   },
 ];

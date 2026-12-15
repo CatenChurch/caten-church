@@ -279,7 +279,7 @@ describe('service schedules integration', () => {
     const cookie = await signInAs(admin.id);
     const y2027: FormConfig = {
       ...SAMPLE_CONFIG,
-      events: [{ date: '2027-01-03', name: '新年主日' }],
+      events: [{ date: '2027-01-03', name: '新年主日', noService: false }],
     };
     expect(
       (await apiReq('POST', '/api/schedules/years', { year: 2027, config: y2027 }, cookie)).status,
@@ -400,7 +400,9 @@ describe('service schedules integration', () => {
     );
     expect(events.status).toBe(200);
     y = await load();
-    expect(y.config.events).toEqual([{ date: '2027-03-28', name: '復活節/聖餐' }]);
+    expect(y.config.events).toEqual([
+      { date: '2027-03-28', name: '復活節/聖餐', noService: false },
+    ]);
 
     // Stale version is rejected and nothing changes
     const stale = await apiReq(
@@ -674,6 +676,56 @@ describe('service schedules integration', () => {
     expect((await putFixed([], fixed)).status).toBe(200);
     y = await year();
     expect(y.cells).toEqual([]);
+  });
+
+  it('skips a Sunday marked 不聚會, and refuses it while that day still has people', async () => {
+    const admin = await createAdmin('pastor');
+    const cookie = await signInAs(admin.id);
+    await apiReq('POST', '/api/schedules/years', { year: 2027, config: SAMPLE_CONFIG }, cookie);
+    const load = async () =>
+      (await (await apiReq('GET', '/api/schedules/years/2027', undefined, cookie)).json()) as {
+        version: number;
+        config: { events: Array<{ date: string; name: string; noService: boolean }> };
+      };
+    const saveEvents = async (items: unknown[]) =>
+      apiReq(
+        'PUT',
+        '/api/schedules/years/2027/config/events',
+        { items, version: (await load()).version },
+        cookie,
+      );
+    const patch = (names: string[], expect: string[]) =>
+      apiReq(
+        'PATCH',
+        '/api/schedules/years/2027/cells',
+        { changes: [{ date: '2027-02-07', role: '司會', names, expect }], summary: 'test' },
+        cookie,
+      );
+    const off = [{ date: '2/7', name: '改 2/6 新春合併', noService: true }];
+
+    // 那天還有人：擋下來，說是哪一格
+    expect((await patch(['王小明'], [])).status).toBe(200);
+    const blocked = await saveEvents(off);
+    expect(blocked.status).toBe(400);
+    expect(((await blocked.json()) as { error: string }).error).toContain('2/7 司會');
+
+    // 清掉之後可以存；名稱可以留空
+    expect((await patch([], ['王小明'])).status).toBe(200);
+    expect((await saveEvents(off)).status).toBe(200);
+    expect((await load()).config.events).toEqual([
+      { date: '2027-02-07', name: '改 2/6 新春合併', noService: true },
+    ]);
+    expect((await saveEvents([{ date: '2/7', name: '', noService: true }])).status).toBe(200);
+
+    // 公開頁沒有那一天；不聚會的那天也不能再填人
+    const pub = await loadPublicSchedule(env.DB, 2027);
+    expect(pub?.services.some((s) => s.date === '2027-02-07')).toBe(false);
+    expect((await patch(['王小明'], [])).status).toBe(400);
+
+    // 不是主日：擋下來
+    const notSunday = await saveEvents([{ date: '2/6', name: '', noService: true }]);
+    expect(notSunday.status).toBe(400);
+    expect(((await notSunday.json()) as { error: string }).error).toContain('不是主日');
   });
 
   it('imports fixed from a JSON config as locked cells and replaces the old ones', async () => {
