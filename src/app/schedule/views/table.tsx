@@ -5,6 +5,7 @@ import type { CalendarStatus } from '../../../schedule/api-types';
 import type { Table } from '../../../schedule/cells';
 import { type Service, cellKey, label } from '../../../schedule/config';
 import { type Prepared, orphanCells } from '../../../schedule/pipeline';
+import { calendarLabel } from '../../../schedule/sheet';
 import { ApiError, errorMessage, useApi, useErrorHandler, useRunAction } from '../api';
 import { ask, tell } from '../dialog';
 import { type Grid, type ImportDiff, diffImport, parseCsv } from '../importer';
@@ -41,7 +42,7 @@ function quarterRows(prep: Prepared, table: Table, q: number): string[][] {
   const roles = [...prep.cfg.roles.keys()].filter((r) => svcs.some((s) => s.roles.includes(r)));
   return [
     ['日期', ...svcs.map((s) => label(s.date))],
-    ['行事曆', ...svcs.map((s) => (s.extra ? s.name : s.tags.join('／')))],
+    ['行事曆', ...svcs.map((s) => calendarLabel(s, prep.cfg.events))],
     ...roles.map((r) => [
       r,
       ...svcs.map((s) => (s.roles.includes(r) ? namesAt(table, s.date, r).join('、') : '')),

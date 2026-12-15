@@ -17,7 +17,7 @@ import {
   type Service,
 } from '../schedule/config';
 import type { Prepared } from '../schedule/pipeline';
-import { prepareForm } from '../schedule/sheet';
+import { calendarNames, prepareForm } from '../schedule/sheet';
 import { loadYear } from './schedule-config';
 import { readCells } from './schedule-sheet';
 import { logChange } from './schedule-changes';
@@ -277,7 +277,7 @@ export async function loadPublicYear(
         date: s.date,
         label: formatScheduleDate(s.date),
         name: s.name,
-        tags: s.tags.filter((t) => t && t !== s.name),
+        tags: calendarNames(s, prepared.cfg.events).filter((t) => t !== s.name),
         extra: s.extra,
         time: s.time ?? '',
         quarter: serviceQuarter(s),

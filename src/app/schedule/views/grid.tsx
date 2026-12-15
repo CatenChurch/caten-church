@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'hono/jsx/dom';
 import type { Table } from '../../../schedule/cells';
 import { type Service, cellKey, label, serviceQuarter, splitNames } from '../../../schedule/config';
 import type { Prepared } from '../../../schedule/pipeline';
+import { calendarLabel } from '../../../schedule/sheet';
 import { type SwapTarget, sameNames } from './swap';
 
 export type CellDiffMap = Map<string, { from: string[]; to: string[] }>;
@@ -136,7 +137,7 @@ export function ScheduleGrid({
           <tr class="tags">
             <th class="sticky">行事曆</th>
             {svcs.map((s) => (
-              <td key={s.date}>{s.extra ? '' : s.tags.join('／')}</td>
+              <td key={s.date}>{calendarLabel(s, prep.cfg.events)}</td>
             ))}
           </tr>
         </thead>
