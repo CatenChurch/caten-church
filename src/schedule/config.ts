@@ -55,6 +55,8 @@ export interface Config {
   roles: Map<string, Role>;
   rules: Rule[];
   events: Map<DateStr, string[]>;
+  /** 停止聚會的主日（網站才有的設定 `no_service`，plugin 不認得）：不產生這天的主日聚會 */
+  noService: Set<DateStr>;
   fixed: Map<string, string[]>; // key: cellKey(date, role)
   unavailable: Map<string, Set<DateStr>>;
   extraServices: ExtraService[];
@@ -197,6 +199,7 @@ export function fromDict(raw: Record<string, any>): Config {
     roles: new Map(),
     rules: [],
     events: new Map(),
+    noService: new Set(),
     fixed: new Map(),
     unavailable: new Map(),
     extraServices: ((raw.extra_services ?? []) as Record<string, unknown>[]).map((x) => ({
@@ -226,6 +229,12 @@ export function fromDict(raw: Record<string, any>): Config {
       parseDate(k, year),
       tags.map((t) => String(t).trim()),
     );
+  }
+
+  for (const v of asList(raw.no_service ?? [])) {
+    const d = parseDate(v, year);
+    if (weekday(d) !== 6) throw new Error(`不聚會的 ${label(d)} 不是主日`);
+    cfg.noService.add(d);
   }
 
   for (const [k, cells] of Object.entries(raw.fixed ?? {})) {
@@ -319,7 +328,7 @@ export function buildServices(cfg: Config, dates?: DateStr[]): Service[] {
     d = addDays(d, (6 - weekday(d) + 7) % 7);
     dates = [];
     while (parts(d)[0] === cfg.year) {
-      dates.push(d);
+      if (!cfg.noService.has(d)) dates.push(d);
       d = addDays(d, 7);
     }
   }

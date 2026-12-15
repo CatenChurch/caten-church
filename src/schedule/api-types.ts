@@ -21,6 +21,7 @@ const RoleRowSchema = z.object({
 const EventRowSchema = z.object({
   date: z.string(),
   name: z.string(),
+  noService: z._default(z.boolean(), false),
 });
 
 const UnavailableRowSchema = z.object({

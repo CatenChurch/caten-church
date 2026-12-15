@@ -5,7 +5,7 @@
 // 和格子組出這兩樣，所以 fixed 和表永遠一致，各處（工作台、檢查、公開頁、我的服事）都不必再判斷誰優先。
 // 前端和後端共用這支檔案，所以不能用到 Node 或 Workers 才有的東西。
 import type { Table } from './cells';
-import { type DateStr, type Service, buildServices, cellKey, fromDict } from './config';
+import { type DateStr, type Service, buildServices, cellKey, fromDict, label } from './config';
 import { type FixedRow, type FormConfig, toRaw } from './normalize';
 import type { Prepared } from './pipeline';
 
@@ -49,3 +49,20 @@ export function calendarNames(
 
 export const calendarLabel = (s: Service, events: ReadonlyMap<DateStr, readonly string[]>) =>
   calendarNames(s, events).join('／');
+
+/**
+ * 會落在「不聚會」主日上、還有人的格子（例如「2/7 司會」）。這些格子在服事表上看不到，
+ * 所以存設定、改格子、存指定格子時都先擋下來，請使用者先把那天的格子清掉。
+ */
+export function noServiceConflicts(
+  form: Pick<FormConfig, 'events'>,
+  cells: ReadonlyArray<Pick<SheetCell, 'date' | 'role' | 'names'>>,
+): string[] {
+  const off = new Set(form.events.filter((e) => e.noService).map((e) => e.date));
+  return cells
+    .filter((c) => off.has(c.date) && c.names.length)
+    .map((c) => `${label(c.date)} ${c.role}`);
+}
+
+export const noServiceMessage = (where: string[]) =>
+  `${where.slice(0, 5).join('、')}${where.length > 5 ? ` 等 ${where.length} 格` : ''} 在不聚會的主日還有人，請先清掉那天的格子（指定格子到「設定 → 指定格子」刪）`;

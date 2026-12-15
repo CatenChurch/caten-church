@@ -34,8 +34,10 @@ export interface RoleRow {
 }
 export interface EventRow {
   date: DateStr;
-  /** 這天的節日，多個用「/」分開，例如「復活節/聖餐」 */
+  /** 這天的節日，多個用「/」分開，例如「復活節/聖餐」；不聚會時可以寫原因或留空 */
   name: string;
+  /** true：這個主日停止聚會（設定檔的 `no_service`），不排班、不檢查 */
+  noService: boolean;
 }
 export interface FixedRow {
   date: DateStr;
@@ -136,9 +138,17 @@ export function fromRaw(raw: Record<string, any>): FormConfig {
     };
   });
 
-  const events: EventRow[] = Object.entries(raw.events ?? {}).map(([k, v]) => ({
-    date: parseDate(k, year),
-    name: (Array.isArray(v) ? v.map(String) : [String(v)]).join('/'),
+  const named = new Map<DateStr, string>(
+    Object.entries(raw.events ?? {}).map(([k, v]) => [
+      parseDate(k, year),
+      (Array.isArray(v) ? v.map(String) : [String(v)]).join('/'),
+    ]),
+  );
+  const noService = new Set(asList(raw.no_service).map((v) => parseDate(v, year)));
+  const events: EventRow[] = [...new Set([...named.keys(), ...noService])].map((date) => ({
+    date,
+    name: named.get(date) ?? '',
+    noService: noService.has(date),
   }));
 
   const unavailable: UnavailableRow[] = [];
@@ -230,7 +240,11 @@ export function toRaw(f: FormConfig, fixed: FixedRow[] = []): Record<string, unk
     if (r.manual.length) o.manual = r.manual;
     return o;
   });
-  raw.events = Object.fromEntries(f.events.map((e) => [short(e.date, f.year), e.name]));
+  raw.events = Object.fromEntries(
+    f.events.filter((e) => e.name).map((e) => [short(e.date, f.year), e.name]),
+  );
+  const noService = f.events.filter((e) => e.noService).map((e) => short(e.date, f.year));
+  if (noService.length) raw.no_service = noService;
   raw.extra_services = f.extraServices.map((x) => {
     const o: Record<string, unknown> = { date: short(x.date, f.year) };
     if (x.name) o.name = x.name;
@@ -399,9 +413,10 @@ export function coerceSection(section: Section, items: unknown, year: number): F
     case 'events':
       return items.map((x) => {
         const o = obj(x);
-        const name = str(o.name, 100);
-        if (!name) throw new Error('行事曆要填節日名稱');
-        return { date: ymdOf(o.date, year), name };
+        const name = str(o.name ?? '', 100);
+        const noService = o.noService === true;
+        if (!name && !noService) throw new Error('行事曆要填節日名稱，或勾「不聚會」');
+        return { date: ymdOf(o.date, year), name, noService };
       });
     case 'unavailable':
       return items.map((x) => {
