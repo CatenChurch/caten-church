@@ -5,7 +5,7 @@
 // 和格子組出這兩樣，所以 fixed 和表永遠一致，各處（工作台、檢查、公開頁、我的服事）都不必再判斷誰優先。
 // 前端和後端共用這支檔案，所以不能用到 Node 或 Workers 才有的東西。
 import type { Table } from './cells';
-import { type DateStr, buildServices, cellKey, fromDict } from './config';
+import { type DateStr, type Service, buildServices, cellKey, fromDict } from './config';
 import { type FixedRow, type FormConfig, toRaw } from './normalize';
 import type { Prepared } from './pipeline';
 
@@ -34,3 +34,18 @@ export function prepareForm(form: FormConfig, cells: readonly SheetCell[]): Prep
   const cfg = fromDict(toRaw(form, fixedOf(cells)));
   return { cfg, services: buildServices(cfg) };
 }
+
+/**
+ * 服事表「行事曆」那一格要列的名稱：主日是那天的節日；特別聚會是聚會名稱，再加上它的標籤和
+ * 「行事曆」裡同一天的節日（重複的只列一次）。排班規則判斷節日用的是 `Service.tags`，這裡只管顯示。
+ */
+export function calendarNames(
+  s: Service,
+  events: ReadonlyMap<DateStr, readonly string[]>,
+): string[] {
+  const names = s.extra ? [s.name, ...s.tags, ...(events.get(s.date) ?? [])] : s.tags;
+  return [...new Set(names.map((n) => n.trim()).filter((n) => n))];
+}
+
+export const calendarLabel = (s: Service, events: ReadonlyMap<DateStr, readonly string[]>) =>
+  calendarNames(s, events).join('／');
