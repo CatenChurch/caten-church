@@ -35,6 +35,8 @@ export const DEFAULT_SETTINGS = {
   tithingAccount: '00141211139150',
   /** Google Analytics measurement id; empty disables the tag. */
   gaMeasurementId: '',
+  /** 年度行事曆的 iCal（.ics）網址；留空就不顯示「行事曆」頁。 */
+  calendarIcsUrl: '',
   /** 服事邀請寫進的 Google 行事曆 ID；留空＝後台連結的帳號的主要行事曆。 */
   scheduleCalendarId: '',
   /** 留空就是整天的活動（跟之前手動發的邀請一樣）。 */
@@ -107,6 +109,11 @@ export const SETTING_GROUPS: {
       { key: 'shareImageUrl', label: '分享預覽圖網址' },
       { key: 'gaMeasurementId', label: 'Google Analytics 評估 ID（例如 G-XXXXXXXXXX）' },
     ],
+  },
+  {
+    title: '年度行事曆',
+    note: '貼上公開日曆的 iCal 網址（Google 日曆：日曆設定 →「整合日曆」→「公開網址 (iCal 格式)」，日曆要先設為公開）。填了之後選單會出現「行事曆」頁，用官網的樣式列出活動，並在 /calendar.ics 提供訂閱網址；Google 日曆改了活動，官網約 15 分鐘內跟上。重複的活動只會列出第一次。留空就隱藏行事曆頁。',
+    fields: [{ key: 'calendarIcsUrl', label: 'iCal（.ics）網址' }],
   },
   {
     title: '服事邀請（Google 行事曆）',

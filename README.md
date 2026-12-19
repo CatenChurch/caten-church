@@ -50,6 +50,7 @@ pnpm format
 - [x] 排班設定改成分區表單（不能服事、行事曆、指定格子、規則、群組、崗位、特別聚會），存在 `schedule_*` 資料表；排班者可以改不能服事／行事曆／指定格子，任何成員可以用中文提出規則（待處理），YAML 改為自動產生、保留在「進階」匯出入
 - [x] 指定格子併進服事表：每一格只存一份（`schedule_cells`），指定格子是 `locked` 的格子，只能在「設定 → 指定格子」改；工作台、檢查、公開頁、我的服事和行事曆都讀同一份，不再各自判斷誰優先
 - [ ] 相簿 `/albums`（PR 審核中）：只列出 Google 相簿的分享連結並自動抓封面，照片仍放在 Google 相簿。後台 `/admin/albums` 會在活動滿一個月時提醒到 Google 相簿關閉「協作」，關閉後按「已鎖定」記錄。Google 已停止開放相簿分享 API，所以關閉協作只能手動做
+- [ ] 年度行事曆 `/calendar`（PR 審核中）：後台 → 站台設定 →「年度行事曆」貼上公開日曆的 iCal 網址，前台用官網樣式按月份列出活動（不嵌入 Google 日曆），並在 `/calendar.ics` 用官網網域提供訂閱；上游快取 15 分鐘，重複活動只列第一次。沒填網址時選單不顯示「行事曆」
 - [x] `sitemap.xml`、`robots.txt`、Google Search Console 驗證網址
 - [x] 正式的 D1 與 R2（亞太區）
 - [x] 切換 `caten-church.org`（2026-12-05 上線，含 Always Use HTTPS 與 `www` 301 轉址；移除 `beta.caten-church.org`）

@@ -764,6 +764,48 @@ a {
   margin-bottom: 0.5rem;
 }
 
+/* Annual calendar (/calendar): same card rhythm as the weekly list */
+.calendar-subscribe h2 {
+  font-size: 1.2rem;
+  font-weight: 700;
+  margin-bottom: 0.4rem;
+}
+.calendar-subscribe-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.calendar-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.8rem;
+}
+.calendar-item {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.9rem 1.05rem;
+}
+.calendar-item .body {
+  flex: 1;
+  min-width: 0;
+}
+.calendar-item .title {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  color: var(--ink);
+}
+.calendar-item .meta {
+  font-size: 0.88rem;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
 /* Album grid (links out to Google Photos) */
 .album-grid {
   list-style: none;
