@@ -1,7 +1,7 @@
 import { desc, lte } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
-import type { AppEnv } from '../app';
+import { getSettings, type AppEnv } from '../app';
 import { weeklies } from '../db/schema';
 
 /** Machine-facing routes: uploaded site images, the sitemap and search-engine verification. */
@@ -36,12 +36,21 @@ site.get('/sitemap.xml', async (c) => {
     .where(lte(weeklies.publishedAt, new Date().toISOString()))
     .orderBy(desc(weeklies.id));
 
+  const s = await getSettings(c);
+  const pages = [
+    '/',
+    '/about',
+    '/contact',
+    '/tithing',
+    '/term',
+    '/weeklies',
+    '/schedules',
+    '/albums',
+  ];
+  if (s.calendarIcsUrl) pages.push('/calendar');
+
   const urls: { path: string; lastmod?: string }[] = [
-    ...['/', '/about', '/contact', '/tithing', '/term', '/weeklies', '/schedules', '/albums'].map(
-      (path) => ({
-        path,
-      }),
-    ),
+    ...pages.map((path) => ({ path })),
     ...weeklyRows.map((row) => ({ path: `/weeklies/${row.id}`, lastmod: row.updatedAt })),
   ];
   const body =

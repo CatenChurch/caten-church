@@ -6,6 +6,7 @@ import { loadCurrentUser } from './auth/sessions';
 import { account } from './routes/account';
 import { admin } from './routes/admin';
 import { albums } from './routes/albums';
+import { calendar } from './routes/calendar';
 import { sendBirthdayList } from './jobs';
 import { emailSender } from './mail';
 import { pages } from './routes/pages';
@@ -39,6 +40,7 @@ app.use('*', async (c, next) => {
 
 app.route('/', pages);
 app.route('/', site);
+app.route('/', calendar);
 app.route('/', auth);
 app.route('/account', account);
 app.route('/admin', admin);

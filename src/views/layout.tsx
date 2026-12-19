@@ -14,7 +14,7 @@ export interface Crumb {
 }
 
 export type NavKey =
-  'weeklies' | 'schedules' | 'albums' | 'about' | 'contact' | 'tithing' | 'account';
+  'weeklies' | 'calendar' | 'schedules' | 'albums' | 'about' | 'contact' | 'tithing' | 'account';
 
 export interface PageProps {
   settings: Settings;
@@ -34,8 +34,17 @@ export interface PageProps {
   children?: Child;
 }
 
-const NAV: { key: NavKey; label: string; href: string }[] = [
+interface NavItem {
+  key: NavKey;
+  label: string;
+  href: string;
+  /** Shown only when this setting is filled in. */
+  needs?: keyof Settings;
+}
+
+const NAV: NavItem[] = [
   { key: 'weeklies', label: '週報', href: '/weeklies' },
+  { key: 'calendar', label: '行事曆', href: '/calendar', needs: 'calendarIcsUrl' },
   { key: 'schedules', label: '服事表', href: '/schedules' },
   { key: 'albums', label: '相簿', href: '/albums' },
   { key: 'about', label: '關於我們', href: '/about' },
@@ -157,7 +166,7 @@ export function Page(props: PageProps) {
               </button>
               <div class="collapse navbar-collapse" id="site-nav">
                 <ul class="navbar-nav ms-auto site-nav">
-                  {NAV.map((item) => (
+                  {NAV.filter((item) => !item.needs || s[item.needs]).map((item) => (
                     <li class="nav-item">
                       <a
                         class={`nav-link${props.active === item.key ? ' active' : ''}`}
