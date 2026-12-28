@@ -292,3 +292,41 @@ describe('merging duplicate accounts', () => {
     expect(await db().select().from(users)).toHaveLength(2);
   });
 });
+
+describe('deleting an account', () => {
+  it('removes a test account together with its profile and sign-in methods', async () => {
+    const { cookie } = await admin();
+    const test = await person('abc', { email: null });
+    await db()
+      .insert(oauthAccounts)
+      .values({ userId: test.id, provider: 'line', providerUserId: 'line-test' });
+
+    const response = await post(`/admin/members/${test.id}/delete`, {}, cookie);
+    expect(flashOf(response)).toEqual({ type: 'notice', message: `已刪除 abc（#${test.id}）` });
+    expect(await userRow(test.id)).toBeUndefined();
+    expect(await db().select().from(profiles).where(eq(profiles.userId, test.id))).toEqual([]);
+    expect(await db().select().from(oauthAccounts)).toEqual([]);
+  });
+
+  it('refuses to delete the signed-in admin or another admin', async () => {
+    const { user, cookie } = await admin();
+    const other = await person('另一位管理員', { isAdmin: true, email: 'other@example.com' });
+    const own = await post(`/admin/members/${user.id}/delete`, {}, cookie);
+    expect(flashOf(own)).toEqual({ type: 'alert', message: '不能刪除你正在使用的帳號' });
+    const admins = await post(`/admin/members/${other.id}/delete`, {}, cookie);
+    expect(flashOf(admins)).toEqual({ type: 'alert', message: '請先取消管理員，再刪除這個帳號' });
+    expect(await db().select().from(users)).toHaveLength(2);
+  });
+
+  it('is for admins only', async () => {
+    const member = await person('一般會員');
+    const target = await person('目標');
+    const response = await post(
+      `/admin/members/${target.id}/delete`,
+      {},
+      await signInAs(member.id),
+    );
+    expect(response.status).toBe(404);
+    expect(await userRow(target.id)).toBeDefined();
+  });
+});

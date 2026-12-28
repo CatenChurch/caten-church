@@ -19,6 +19,7 @@ import {
   listMembers,
   memberFilterQuery,
   membersCsv,
+  deleteMember,
   mergeMembers,
   readMemberFilters,
   setAdmin,
@@ -275,6 +276,23 @@ export function registerMemberRoutes(admin: Hono<AppEnv>, adminPage: AdminPage) 
               </form>
             </div>
           </div>
+          <div class="card border-danger mt-4">
+            <div class="card-header">刪除帳號</div>
+            <div class="card-body">
+              <p class="small text-muted">
+                只用在不屬於任何人的帳號，例如測試帳號。同一個人有兩個帳號時，請改用上面的合併。帳號的個人資料、登入方式和小組會一起刪除，這個動作無法復原。管理員要先取消管理員才能刪除。
+              </p>
+              <form
+                method="post"
+                action={`/admin/members/${member.id}/delete`}
+                onsubmit="return confirm('帳號和個人資料會一起刪除，無法復原。確定要刪除嗎？')"
+              >
+                <button type="submit" class="btn btn-danger" disabled={isSelf || member.isAdmin}>
+                  刪除這個帳號
+                </button>
+              </form>
+            </div>
+          </div>
         </>
       ),
     });
@@ -405,6 +423,22 @@ export function registerMemberRoutes(admin: Hono<AppEnv>, adminPage: AdminPage) 
       setFlash(c, 'notice', `已把 ${displayName(from)}（#${from.id}）併入這個帳號`);
     }
     return c.redirect(back);
+  });
+
+  admin.post('/members/:id/delete', async (c) => {
+    const member = await load(c);
+    if (!member) return c.notFound();
+    if (member.id === c.get('user')!.id) {
+      setFlash(c, 'alert', '不能刪除你正在使用的帳號');
+      return c.redirect(`/admin/members/${member.id}`);
+    }
+    if (member.isAdmin) {
+      setFlash(c, 'alert', '請先取消管理員，再刪除這個帳號');
+      return c.redirect(`/admin/members/${member.id}`);
+    }
+    await deleteMember(c.env.DB, member.id);
+    setFlash(c, 'notice', `已刪除 ${displayName(member)}（#${member.id}）`);
+    return c.redirect('/admin/members');
   });
 
   admin.post('/members/:id', async (c) => {

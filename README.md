@@ -43,8 +43,8 @@ pnpm format
 - [x] 公開頁面：首頁、關於我們、聚會與交通、奉獻、隱私條款、週報（含 PDF）
 - [x] 從 Heroku 匯入正式資料與 350 份週報 PDF（2026-11-17 首次匯入，2026-12-05 同步）
 - [x] OAuth 登入與會員中心：個人資料、登入方式（可綁定多種）。Google、LINE 已上線；Facebook 見下方。流程見 [`docs/auth-flow.md`](docs/auth-flow.md)
-- [x] 每月 25 號寄下月壽星名單給管理員（Cloudflare Email Sending 原生 `send_email` binding；Workers Free 方案需將每位管理員信箱加入 Cloudflare 已驗證目的地）
-- [x] 後台：會友（搜尋、檢視、編輯、匯出 CSV、設為管理員、合併重複帳號）、週報管理（PDF 上傳到 R2，上限 10 MB）、站台設定（含修改紀錄與 logo、favicon、頁首背景圖上傳）
+- [x] 每月 25 號寄下月壽星名單給管理員，同名同生日的帳號只列一次並標成可能重複（Cloudflare Email Sending 原生 `send_email` binding；Workers Free 方案需將每位管理員信箱加入 Cloudflare 已驗證目的地）
+- [x] 後台：會友（搜尋、檢視、編輯、匯出 CSV、設為管理員、合併重複帳號、刪除測試帳號）、週報管理（PDF 上傳到 R2，上限 10 MB）、站台設定（含修改紀錄與 logo、favicon、頁首背景圖上傳）
 - [x] 主日服事表與排班工作台（2026-12-07 併入主站，取代獨立 `serve.caten-church.org`）：公開服事表 `/schedules`、會員中心「我的服事」`/account/schedules`、排班工作台 `/schedules/manage` 與 RESTful API `/api/schedules/*`（瀏覽器 Web Worker 跑 HiGHS 排班，共用主站 Google／LINE 登入）
 - [x] 服事表發送 Google 行事曆邀請（教會帳號 OAuth 授權；工作台按「發送到行事曆」才寄，只送有改動的，見下方設定步驟）
 - [x] 排班設定改成分區表單（不能服事、行事曆、指定格子、規則、群組、崗位、特別聚會），存在 `schedule_*` 資料表；排班者可以改不能服事／行事曆／指定格子，任何成員可以用中文提出規則（待處理），YAML 改為自動產生、保留在「進階」匯出入

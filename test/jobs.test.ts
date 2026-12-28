@@ -76,6 +76,20 @@ describe('birthday list', () => {
     expect(sent[0]!.text).toContain('元旦寶寶 27 歲');
   });
 
+  it('lists the same name and birthday once and marks it as a likely duplicate', async () => {
+    await person('管理員', { isAdmin: true, birth: '1980-05-05' });
+    await person('王小明', { birth: '1999-12-02' });
+    await person('王小明', { email: 'ming-line@example.com', birth: '1999-12-02' });
+    await person('王小明', { email: 'other-ming@example.com', birth: '1988-12-15' });
+    const { sent, send } = outbox();
+    await sendBirthdayList(env.DB, send, SITE, NOW);
+    const text = sent[0]!.text;
+    expect(text.match(/王小明 27 歲/g)).toHaveLength(1);
+    expect(text).toContain('王小明 27 歲（有 2 個帳號，可能重複，請到會友頁合併）');
+    // Same name, different birthday: two people, listed as usual
+    expect(text).toContain('王小明 38 歲\n');
+  });
+
   it('still tells admins when nobody has a birthday', async () => {
     await person('管理員', { isAdmin: true, birth: '1980-05-05' });
     const { sent, send } = outbox();
