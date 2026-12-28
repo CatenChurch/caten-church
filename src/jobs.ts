@@ -37,10 +37,24 @@ export async function sendBirthdayList(
       .orderBy(sql`substr(${profiles.birth}, 9, 2)`, profiles.id),
   ]);
 
-  const lines = people.map((person) => {
+  // The same name and birthday twice is most likely one person with two accounts (for example
+  // signed in once with LINE and once with Google): list them once and ask admins to merge.
+  const keyOf = (person: (typeof people)[number]) =>
+    person.name === null ? null : `${person.name}\n${person.birth}`;
+  const accounts = new Map<string, number>();
+  for (const key of people.map(keyOf)) {
+    if (key !== null) accounts.set(key, (accounts.get(key) ?? 0) + 1);
+  }
+  const listed = new Set<string>();
+  const lines = people.flatMap((person) => {
+    const key = keyOf(person);
+    if (key !== null && listed.has(key)) return [];
+    if (key !== null) listed.add(key);
     const birthYear = Number(person.birth!.slice(0, 4));
     const day = Number(person.birth!.slice(8, 10));
-    return { day, text: `${person.name ?? '（未填姓名）'} ${year - birthYear} 歲` };
+    const count = (key !== null && accounts.get(key)) || 1;
+    const note = count > 1 ? `（有 ${count} 個帳號，可能重複，請到會友頁合併）` : '';
+    return [{ day, text: `${person.name ?? '（未填姓名）'} ${year - birthYear} 歲${note}` }];
   });
   const days = [...new Set(lines.map((line) => line.day))];
   const section = (day: number) => lines.filter((line) => line.day === day).map((l) => l.text);

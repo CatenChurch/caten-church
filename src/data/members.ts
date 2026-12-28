@@ -162,6 +162,14 @@ export async function mergeMembers(d1: D1Database, targetId: number, fromId: num
   await d1.batch(statements);
 }
 
+/**
+ * Deletes an account that belongs to nobody, such as a test account. Its sign-in methods,
+ * sessions, profile and group memberships go with it (the foreign keys cascade).
+ */
+export async function deleteMember(d1: D1Database, id: number) {
+  await d1.prepare('DELETE FROM users WHERE id = ?1').bind(id).run();
+}
+
 const CSV_COLUMNS: [string, (m: Member) => string | number | null][] = [
   ['編號', (m) => m.id],
   ['Email', (m) => m.email],
