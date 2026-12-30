@@ -85,6 +85,13 @@
       "when": 1797330620796,
       "tag": "0011_yellow_sunspot",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1798646348867,
+      "tag": "0012_reading_plan",
+      "breakpoints": true
     }
   ]
 }

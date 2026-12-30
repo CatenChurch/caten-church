@@ -10,6 +10,7 @@ import { calendar } from './routes/calendar';
 import { sendBirthdayList } from './jobs';
 import { emailSender } from './mail';
 import { pages } from './routes/pages';
+import { reading } from './routes/reading';
 import { schedules } from './routes/schedules';
 import { schedulesApi } from './routes/schedules-api';
 import { site } from './routes/site';
@@ -46,6 +47,7 @@ app.route('/account', account);
 app.route('/admin', admin);
 app.route('/weeklies', weeklies);
 app.route('/albums', albums);
+app.route('/reading', reading);
 app.route('/schedules', schedules);
 app.route('/api/schedules', schedulesApi);
 

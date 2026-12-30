@@ -44,6 +44,7 @@ site.get('/sitemap.xml', async (c) => {
     '/tithing',
     '/term',
     '/weeklies',
+    '/reading',
     '/schedules',
     '/albums',
   ];

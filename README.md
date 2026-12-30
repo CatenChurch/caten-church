@@ -29,6 +29,7 @@ pnpm format
 | ------------------- | --------------------------------------------------------------------------------------------------- |
 | `src/routes/`       | 頁面路由與畫面（含公開服事表 `/schedules`、排班工作台 `/schedules/manage`、API `/api/schedules/*`） |
 | `src/data/`         | 資料查詢與規則，不含 HTML                                                                           |
+| `src/reading/`      | 讀經計畫的經文與進度計算（純 TypeScript）                                                           |
 | `src/schedule/`     | 純 TypeScript 排班核心（讀設定、建模型、逐條檢查）                                                  |
 | `src/solver/`       | HiGHS WebAssembly 轉接層與瀏覽器 Web Worker                                                         |
 | `src/app/schedule/` | 排班工作台前端（`esbuild` 打包至 `public/schedules/assets/`）                                       |
@@ -51,6 +52,7 @@ pnpm format
 - [x] 指定格子併進服事表：每一格只存一份（`schedule_cells`），指定格子是 `locked` 的格子，只能在「設定 → 指定格子」改；工作台、檢查、公開頁、我的服事和行事曆都讀同一份，不再各自判斷誰優先
 - [ ] 相簿 `/albums`（PR 審核中）：只列出 Google 相簿的分享連結並自動抓封面，照片仍放在 Google 相簿。後台 `/admin/albums` 會在活動滿一個月時提醒到 Google 相簿關閉「協作」，關閉後按「已鎖定」記錄。Google 已停止開放相簿分享 API，所以關閉協作只能手動做
 - [ ] 年度行事曆 `/calendar`（PR 審核中）：後台 → 站台設定 →「年度行事曆」貼上公開日曆的 iCal 網址，前台用官網樣式按月份列出活動（不嵌入 Google 日曆），並在 `/calendar.ics` 用官網網域提供訂閱；上游快取 15 分鐘，重複活動只列第一次。沒填網址時選單不顯示「行事曆」
+- [ ] 讀經計畫 `/reading`（PR 審核中）：照教會 2027 每日讀經進度表，會友登入後按舊約、新約打勾，看自己與其他人的進度，讀完一卷書或滿 7、30、100 天等會跳出鼓勵。可以選擇不公開進度；還沒到的日子不能先勾。經文資料在 `src/reading/plan-2027.ts`
 - [x] `sitemap.xml`、`robots.txt`、Google Search Console 驗證網址
 - [x] 正式的 D1 與 R2（亞太區）
 - [x] 切換 `caten-church.org`（2026-12-05 上線，含 Always Use HTTPS 與 `www` 301 轉址；移除 `beta.caten-church.org`）

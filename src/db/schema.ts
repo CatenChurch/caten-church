@@ -139,6 +139,30 @@ export const settingChanges = sqliteTable('setting_changes', {
   createdAt: text('created_at').notNull().default(now),
 });
 
+// --- Bible reading plan (讀經計畫) ---
+
+/**
+ * Who joined a year's reading plan, and what they have read. `ot` / `nt` hold one character per
+ * day of the year (`1` = read), so the page listing everyone reads one row per person.
+ */
+export const readingMembers = sqliteTable(
+  'reading_members',
+  {
+    year: integer('year').notNull(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** Shown to the other readers; may be a nickname. */
+    displayName: text('display_name').notNull(),
+    /** Off = only the member sees their own progress. */
+    isPublic: bool('is_public').notNull().default(true),
+    ot: text('ot').notNull(),
+    nt: text('nt').notNull(),
+    ...timestamps,
+  },
+  (t) => [primaryKey({ columns: [t.year, t.userId] }), index('reading_members_user').on(t.userId)],
+);
+
 // --- Service schedule (服事表) ---
 
 /**
