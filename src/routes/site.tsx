@@ -44,11 +44,11 @@ site.get('/sitemap.xml', async (c) => {
     '/tithing',
     '/term',
     '/weeklies',
-    '/reading',
     '/schedules',
     '/albums',
   ];
   if (s.calendarIcsUrl) pages.push('/calendar');
+  if (s.readingYear) pages.push('/reading');
 
   const urls: { path: string; lastmod?: string }[] = [
     ...pages.map((path) => ({ path })),

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "7abe341d-6192-4f73-a193-81b0b892bb38",
+  "id": "8aedb113-5b08-45cc-97d4-5b347cb928ae",
   "prevId": "992abb84-b198-4322-a1a9-e127f6dece3c",
   "tables": {
     "albums": {
@@ -372,6 +372,14 @@
           "notNull": true,
           "autoincrement": false
         },
+        "goal": {
+          "name": "goal",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'all'"
+        },
         "is_public": {
           "name": "is_public",
           "type": "integer",
@@ -421,6 +429,19 @@
         }
       },
       "foreignKeys": {
+        "reading_members_year_reading_plans_year_fk": {
+          "name": "reading_members_year_reading_plans_year_fk",
+          "tableFrom": "reading_members",
+          "tableTo": "reading_plans",
+          "columnsFrom": [
+            "year"
+          ],
+          "columnsTo": [
+            "year"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
         "reading_members_user_id_users_id_fk": {
           "name": "reading_members_user_id_users_id_fk",
           "tableFrom": "reading_members",
@@ -444,6 +465,67 @@
           "name": "reading_members_year_user_id_pk"
         }
       },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "reading_plans": {
+      "name": "reading_plans",
+      "columns": {
+        "year": {
+          "name": "year",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "readings": {
+          "name": "readings",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "reading_plans_updated_by_users_id_fk": {
+          "name": "reading_plans_updated_by_users_id_fk",
+          "tableFrom": "reading_plans",
+          "tableTo": "users",
+          "columnsFrom": [
+            "updated_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
     },

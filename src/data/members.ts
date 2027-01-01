@@ -1,6 +1,7 @@
 import { and, asc, count, eq, like, or, sql, type SQL } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { profiles, users } from '../db/schema';
+import { toCsv } from '../csv';
 import { mergeReadingStatements } from './reading';
 
 export const MEMBERS_PER_PAGE = 25;
@@ -185,18 +186,9 @@ const CSV_COLUMNS: [string, (m: Member) => string | number | null][] = [
   ['地址', (m) => m.address],
 ];
 
-function csvCell(value: string | number | null) {
-  let text = value === null ? '' : String(value);
-  // A leading = + - @ would run as a formula when the file is opened in a spreadsheet
-  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
-  return `"${text.replace(/"/g, '""')}"`;
-}
-
-/** CSV with a byte-order mark so Excel reads the Chinese text as UTF-8. */
 export function membersCsv(rows: Member[]) {
-  const lines = [
-    CSV_COLUMNS.map(([header]) => csvCell(header)).join(','),
-    ...rows.map((row) => CSV_COLUMNS.map(([, get]) => csvCell(get(row))).join(',')),
-  ];
-  return `﻿${lines.join('\r\n')}\r\n`;
+  return toCsv(
+    CSV_COLUMNS.map(([header]) => header),
+    rows.map((row) => CSV_COLUMNS.map(([, get]) => get(row))),
+  );
 }

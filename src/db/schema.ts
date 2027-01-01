@@ -141,6 +141,15 @@ export const settingChanges = sqliteTable('setting_changes', {
 
 // --- Bible reading plan (讀經計畫) ---
 
+/** One row per year's plan. Which one the site shows is the `readingYear` setting. */
+export const readingPlans = sqliteTable('reading_plans', {
+  year: integer('year').primaryKey(),
+  /** JSON array with one `[舊約, 新約]` pair per day of the year, 365 or 366 of them. */
+  readings: text('readings').notNull(),
+  updatedBy: integer('updated_by').references(() => users.id, { onDelete: 'set null' }),
+  ...timestamps,
+});
+
 /**
  * Who joined a year's reading plan, and what they have read. `ot` / `nt` hold one character per
  * day of the year (`1` = read), so the page listing everyone reads one row per person.
@@ -148,13 +157,19 @@ export const settingChanges = sqliteTable('setting_changes', {
 export const readingMembers = sqliteTable(
   'reading_members',
   {
-    year: integer('year').notNull(),
+    year: integer('year')
+      .notNull()
+      .references(() => readingPlans.year),
     userId: integer('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     /** Shown to the other readers; may be a nickname. */
     displayName: text('display_name').notNull(),
-    /** Off = only the member sees their own progress. */
+    /** What they set out to read: the whole Bible or one testament. */
+    goal: text('goal', { enum: ['all', 'ot', 'nt'] })
+      .notNull()
+      .default('all'),
+    /** Off = hidden from the other readers; admins still see it, to certify the year's readers. */
     isPublic: bool('is_public').notNull().default(true),
     ot: text('ot').notNull(),
     nt: text('nt').notNull(),

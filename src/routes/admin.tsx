@@ -12,6 +12,7 @@ import { IMAGE_SETTINGS, registerImageRoutes } from './admin-images';
 import { registerAlbumRoutes } from './admin-albums';
 import { registerCalendarRoutes } from './admin-calendar';
 import { registerMemberRoutes } from './admin-members';
+import { registerReadingRoutes } from './admin-reading';
 
 /** Everything under /admin is for administrators only. */
 export const admin = new Hono<AppEnv>();
@@ -65,6 +66,7 @@ admin.get('/', (c) =>
           ['會友', '/admin/members', 'bi-people'],
           ['週報', '/admin/weeklies', 'bi-newspaper'],
           ['相簿', '/admin/albums', 'bi-images'],
+          ['讀經計畫', '/admin/reading', 'bi-book'],
           ['排服事表', '/schedules/manage', 'bi-calendar2-week'],
           ['Google 行事曆', '/admin/calendar', 'bi-calendar-check'],
           ['站台設定', '/admin/settings', 'bi-gear'],
@@ -85,6 +87,7 @@ registerMemberRoutes(admin, adminPage);
 registerImageRoutes(admin);
 registerAlbumRoutes(admin, adminPage);
 registerCalendarRoutes(admin, adminPage);
+registerReadingRoutes(admin, adminPage);
 
 // --- Weeklies ---
 
@@ -406,9 +409,12 @@ admin.get('/settings', async (c) => {
       .orderBy(desc(settingChanges.id))
       .limit(20),
   ]);
-  const labels = Object.fromEntries(
-    SETTING_GROUPS.flatMap((group) => group.fields.map((f) => [f.key, f.label])),
-  );
+  const labels: Record<string, string> = {
+    readingYear: '開放的讀經計畫',
+    ...Object.fromEntries(
+      SETTING_GROUPS.flatMap((group) => group.fields.map((f) => [f.key, f.label])),
+    ),
+  };
   return adminPage(c, {
     title: '站台設定',
     crumbs: [settingsCrumb],
