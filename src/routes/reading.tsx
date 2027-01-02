@@ -42,8 +42,8 @@ import {
   BIBLE_VERSION_KEYS,
   BIBLE_VERSIONS,
   bibleUrl,
-  DEFAULT_BIBLE_VERSION,
   isBibleVersion,
+  resolveBibleVersion,
 } from '../reading/versions';
 import { Page } from '../views/layout';
 
@@ -150,7 +150,8 @@ function WeekStrip(props: { plan: Plan; day: number; today: number; progress: Re
 /** Someone reading one testament sees only that one; visitors see both. */
 function Passages(props: { plan: Plan; day: number; reader: Reader | undefined }) {
   const { plan, day, reader } = props;
-  const version = reader?.bibleVersion ?? DEFAULT_BIBLE_VERSION;
+  const version = resolveBibleVersion(reader?.bibleVersion);
+  const versionName = BIBLE_VERSIONS[version].name;
   return (
     <ul class="reading-passages">
       {partsOf(reader?.goal ?? 'all').map((part) => {
@@ -184,7 +185,7 @@ function Passages(props: { plan: Plan; day: number; reader: Reader | undefined }
                   href={bibleUrl(version, book, chapter)}
                   target="_blank"
                   rel="noopener"
-                  aria-label={`讀${book.name}${name}（另開 YouVersion）`}
+                  aria-label={`讀${book.name}${name}（另開 YouVersion，${versionName}）`}
                 >
                   {name}
                 </a>
@@ -197,29 +198,25 @@ function Passages(props: { plan: Plan; day: number; reader: Reader | undefined }
   );
 }
 
-/** Saves as soon as a translation is picked; without JavaScript the button does it. */
+/** Lets a reader pick which YouVersion translation the chapter links open, without needing JS. */
 function VersionPicker({ day, reader }: { day: number; reader: Reader }) {
+  const current = resolveBibleVersion(reader.bibleVersion);
   return (
     <form method="post" action="/reading/version" class="reading-version">
       <input type="hidden" name="day" value={String(day)} />
       <label for="bible-version">聖經譯本</label>
-      <select
-        class="form-select"
-        id="bible-version"
-        name="version"
-        onchange="this.form.requestSubmit()"
-      >
-        {BIBLE_VERSION_KEYS.map((key) => (
-          <option value={key} selected={key === reader.bibleVersion}>
-            {BIBLE_VERSIONS[key].name}
-          </option>
-        ))}
-      </select>
-      <noscript>
+      <div class="controls">
+        <select class="form-select" id="bible-version" name="version">
+          {BIBLE_VERSION_KEYS.map((key) => (
+            <option value={key} selected={key === current}>
+              {BIBLE_VERSIONS[key].name}
+            </option>
+          ))}
+        </select>
         <button class="btn btn-outline-primary" type="submit">
           儲存
         </button>
-      </noscript>
+      </div>
     </form>
   );
 }
@@ -608,8 +605,8 @@ reading.post('/version', async (c) => {
   if (!user) return c.redirect('/login?next=/reading');
   const { day, version } = await c.req.parseBody();
   const back = clampDay(plan, parseId(typeof day === 'string' ? day : undefined) ?? today(plan));
-  if (isBibleVersion(version)) {
-    await setBibleVersion(c.env.DB, plan.year, user.id, version);
+  if (isBibleVersion(version) && (await setBibleVersion(c.env.DB, plan.year, user.id, version))) {
+    setFlash(c, 'notice', `章節連結已切換為${BIBLE_VERSIONS[version].name}`);
   }
   return c.redirect(dayPath(back));
 });

@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mergeMembers } from '../src/data/members';
-import { findReader, saveReader, setRead } from '../src/data/reading';
+import { findReader, saveReader, setBibleVersion, setRead } from '../src/data/reading';
 import { findPlan, savePlan } from '../src/data/reading-plans';
 import { settings } from '../src/db/schema';
 import { BOOKS } from '../src/reading/books';
@@ -29,7 +29,12 @@ import {
   type Part,
   type ReaderProgress,
 } from '../src/reading/progress';
-import { bibleUrl } from '../src/reading/versions';
+import {
+  bibleUrl,
+  DEFAULT_BIBLE_VERSION,
+  isBibleVersion,
+  resolveBibleVersion,
+} from '../src/reading/versions';
 import { createUser, db, flashOf, get, post, setCookieValue, signInAs } from './helpers';
 
 const YEAR = 2027;
@@ -124,6 +129,16 @@ describe('the 2027 plan', () => {
       bibleUrl(version, book, chapter),
     );
     expect(first).toBe(`https://www.bible.com/bible/${path}`);
+  });
+
+  it('validates and resolves Bible versions safely', () => {
+    expect(isBibleVersion('ttvh')).toBe(true);
+    expect(isBibleVersion('xx')).toBe(false);
+    expect(isBibleVersion('toString')).toBe(false);
+    expect(isBibleVersion('__proto__')).toBe(false);
+    expect(resolveBibleVersion('cnv')).toBe('cnv');
+    expect(resolveBibleVersion('retired')).toBe(DEFAULT_BIBLE_VERSION);
+    expect(resolveBibleVersion(undefined)).toBe(DEFAULT_BIBLE_VERSION);
   });
 
   it('knows both books on a day that changes books', () => {
@@ -245,6 +260,7 @@ describe('/reading', () => {
     expect((await post('/reading/tick', { day: '1', part: 'ot', done: '1' }, cookie)).status).toBe(
       404,
     );
+    expect((await post('/reading/version', { day: '1', version: 'cnv' }, cookie)).status).toBe(404);
     expect(await (await get('/about')).text()).not.toContain('href="/reading"');
     expect(await (await get('/sitemap.xml')).text()).not.toContain('/reading<');
   });
@@ -339,21 +355,39 @@ describe('/reading', () => {
     const friend = await reader('陳美惠');
     await setRead(env.DB, YEAR, user.id, { part: 'ot', day: 1, done: true });
     const before = await findReader(env.DB, YEAR, user.id);
-    expect(await (await get('/reading', cookie)).text()).toContain('/bible/414/');
+    const initialHtml = await (await get('/reading', cookie)).text();
+    expect(initialHtml).toContain('/bible/414/');
+    expect(initialHtml).not.toContain('onchange=');
+    expect(initialHtml).not.toContain('<noscript>');
 
     const response = await post('/reading/version', { day: '3', version: 'cnv' }, cookie);
     expect(response.headers.get('location')).toBe('/reading?day=3#day');
+    expect(flashOf(response)?.message).toBe('章節連結已切換為新譯本');
     // Only the translation changes, not the ticks or when they were last updated
     expect(await findReader(env.DB, YEAR, user.id)).toEqual({ ...before, bibleVersion: 'cnv' });
     const html = await (await get('/reading', cookie)).text();
     expect(html).toContain('/bible/40/');
+    expect(html).toContain('另開 YouVersion，新譯本');
     expect(html).not.toContain('/bible/414/');
     expect(await (await get('/reading', friend.cookie)).text()).toContain('/bible/414/');
 
-    // It stays after other settings are saved, and nonsense is ignored
+    // It stays after other settings are saved, and nonsense is ignored without flashing
     await post('/reading/join', { displayName: '小明', goal: 'all', isPublic: '1' }, cookie);
-    await post('/reading/version', { day: '3', version: 'xx' }, cookie);
+    const bad = await post('/reading/version', { day: '999', version: 'xx' }, cookie);
+    expect(bad.headers.get('location')).toBe('/reading?day=365#day');
+    expect(flashOf(bad)).toBeNull();
+    const missingDay = await post('/reading/version', { day: 'abc', version: 'toString' }, cookie);
+    expect(missingDay.headers.get('location')).toBe('/reading?day=5#day');
+    expect(flashOf(missingDay)).toBeNull();
     expect((await findReader(env.DB, YEAR, user.id))?.bibleVersion).toBe('cnv');
+
+    // A retired version stored in the database falls back to the default instead of failing
+    await env.DB.prepare('UPDATE reading_members SET bible_version = ?1 WHERE user_id = ?2')
+      .bind('retired', user.id)
+      .run();
+    const fallbackHtml = await (await get('/reading', cookie)).text();
+    expect(fallbackHtml).toContain('/bible/414/');
+    expect(fallbackHtml).toContain('另開 YouVersion，新標點和合本（上帝版）');
   });
 
   it('offers the translation only to people who joined', async () => {
@@ -362,6 +396,33 @@ describe('/reading', () => {
     expect(visitor).not.toContain('id="bible-version"');
     const response = await post('/reading/version', { day: '1', version: 'cnv' });
     expect(response.headers.get('location')).toBe('/login?next=/reading');
+
+    const stranger = await createUser('路人');
+    const strangerCookie = await signInAs(stranger.id);
+    expect(await (await get('/reading', strangerCookie)).text()).not.toContain(
+      'id="bible-version"',
+    );
+    const ignored = await post('/reading/version', { day: '2', version: 'cnv' }, strangerCookie);
+    expect(ignored.headers.get('location')).toBe('/reading?day=2#day');
+    expect(flashOf(ignored)).toBeNull();
+    expect(await findReader(env.DB, YEAR, stranger.id)).toBeUndefined();
+  });
+
+  it('carries a reader’s chosen translation into next year’s plan', async () => {
+    const { user } = await reader('王小明');
+    await setBibleVersion(env.DB, YEAR, user.id, 'ttvh');
+
+    const { readings } = await plan2027();
+    const extra: Reading = ['詩篇 23', '馬太福音 5:1–16'];
+    await savePlan(env.DB, { year: 2028, readings: [...readings, extra], userId: user.id });
+    const plan2028 = await findPlan(env.DB, 2028);
+    if (!plan2028) throw new Error('2028 plan missing');
+    await saveReader(env.DB, plan2028, user.id, {
+      displayName: '王小明',
+      goal: 'all',
+      isPublic: true,
+    });
+    expect((await findReader(env.DB, 2028, user.id))?.bibleVersion).toBe('ttvh');
   });
 
   it('ticks, cheers once, and unticks', async () => {
@@ -436,17 +497,30 @@ describe('/reading', () => {
     expect(row?.ot).toBe(`1${'0'.repeat(363)}1`);
   });
 
-  it('keeps what either account has read when two accounts are merged', async () => {
+  it('keeps what either account has read and their translation when two accounts are merged', async () => {
     const kept = await reader('王小明');
     const old = await reader('王小明舊帳號');
     await setRead(env.DB, YEAR, kept.user.id, { part: 'ot', day: 1, done: true });
     await setRead(env.DB, YEAR, old.user.id, { part: 'ot', day: 2, done: true });
+    await setBibleVersion(env.DB, YEAR, old.user.id, 'cnv');
     await mergeMembers(env.DB, kept.user.id, old.user.id);
-    expect((await findReader(env.DB, YEAR, kept.user.id))?.ot.startsWith('110')).toBe(true);
+    const merged = await findReader(env.DB, YEAR, kept.user.id);
+    expect(merged?.ot.startsWith('110')).toBe(true);
+    expect(merged?.bibleVersion).toBe('cnv');
 
+    // If the target already picked a non-default translation, it stays
+    const other = await reader('王小明另一帳號');
+    await setBibleVersion(env.DB, YEAR, other.user.id, 'ttvh');
+    await mergeMembers(env.DB, kept.user.id, other.user.id);
+    expect((await findReader(env.DB, YEAR, kept.user.id))?.bibleVersion).toBe('cnv');
+
+    // Moving a year only the old account joined keeps its translation too
     const plain = await createUser('陳美惠');
     await mergeMembers(env.DB, plain.id, kept.user.id);
-    expect(await findReader(env.DB, YEAR, plain.id)).toMatchObject({ displayName: '王小明' });
+    expect(await findReader(env.DB, YEAR, plain.id)).toMatchObject({
+      displayName: '王小明',
+      bibleVersion: 'cnv',
+    });
   });
 });
 
