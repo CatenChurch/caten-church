@@ -79,20 +79,17 @@ export function readingOf(plan: Plan, day: number, part: 'ot' | 'nt') {
 }
 
 export interface Chapter {
-  book: string;
+  book: Book;
   chapter: number;
   /** 詩篇是「第 23 篇」，其他是「第 3 章」。 */
   label: string;
-  url: string;
 }
 
 function chapterOf(book: Book, chapter: number): Chapter {
   return {
-    book: book.name,
+    book,
     chapter,
     label: `第 ${chapter} ${book.name === '詩篇' ? '篇' : '章'}`,
-    // 新標點和合本，上帝版（繁體）
-    url: `https://www.bible.com/bible/414/${book.code}.${chapter}.CUNP-${encodeURIComponent('上帝')}`,
   };
 }
 
@@ -114,7 +111,7 @@ export function chaptersOf(reading: string): Chapter[] {
 export function missingChapters(plan: Plan) {
   const planned = new Set(
     plan.readings.flatMap((reading) =>
-      reading.flatMap(chaptersOf).map(({ book, chapter }) => `${book} ${chapter}`),
+      reading.flatMap(chaptersOf).map(({ book, chapter }) => `${book.name} ${chapter}`),
     ),
   );
   return BOOKS.flatMap(({ name, chapters }) =>

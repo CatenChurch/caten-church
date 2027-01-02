@@ -1,0 +1,1 @@
+ALTER TABLE `reading_members` ADD `bible_version` text DEFAULT 'cunp-shangdi' NOT NULL;

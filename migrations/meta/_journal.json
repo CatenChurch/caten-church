@@ -99,6 +99,13 @@
       "when": 1798802231428,
       "tag": "0013_reading_plan_2027",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1798875587968,
+      "tag": "0014_reading_bible_version",
+      "breakpoints": true
     }
   ]
 }

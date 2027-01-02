@@ -29,6 +29,7 @@ import {
   type Part,
   type ReaderProgress,
 } from '../src/reading/progress';
+import { bibleUrl } from '../src/reading/versions';
 import { createUser, db, flashOf, get, post, setCookieValue, signInAs } from './helpers';
 
 const YEAR = 2027;
@@ -77,7 +78,7 @@ describe('the 2027 plan', () => {
     expect([...plan.bookDays.keys()].sort()).toEqual(BOOKS.map((book) => book.name).sort());
     expect(missingChapters(plan)).toEqual([]);
     const urls = plan.readings.flatMap((reading) =>
-      reading.flatMap(chaptersOf).map((chapter) => chapter.url),
+      reading.flatMap(chaptersOf).map(({ book, chapter }) => bibleUrl('cnv', book, chapter)),
     );
     expect(new Set(urls).size).toBe(1189);
   });
@@ -106,9 +107,23 @@ describe('the 2027 plan', () => {
     ['猶大書 1–25 節', ['JUD.1']],
     ['列王紀上 22:51–列王紀下 2:18', ['1KI.22', '2KI.1', '2KI.2']],
   ])('links to every chapter of %s', (passage, codes) => {
-    const urls = chaptersOf(passage).map((chapter) => chapter.url);
-    expect(urls).toHaveLength(codes.length);
-    codes.forEach((code, i) => expect(urls[i]).toContain(`/414/${code}.CUNP-`));
+    expect(chaptersOf(passage).map(({ book, chapter }) => `${book.code}.${chapter}`)).toEqual(
+      codes,
+    );
+  });
+
+  it.each([
+    ['cunp-shangdi', '414/GEN.3.CUNP-%E4%B8%8A%E5%B8%9D'],
+    ['cunp-shen', '46/GEN.3.CUNP-%E7%A5%9E'],
+    ['cnv', '40/GEN.3.CNV'],
+    ['csbt', '312/GEN.3.CSBT'],
+    ['ccb', '1392/GEN.3.CCB'],
+    ['ttvh', '3620/GEN.3.TTVH'],
+  ] as const)('links to %s on bible.com', (version, path) => {
+    const [first] = chaptersOf('創世記 3:1–5:32').map(({ book, chapter }) =>
+      bibleUrl(version, book, chapter),
+    );
+    expect(first).toBe(`https://www.bible.com/bible/${path}`);
   });
 
   it('knows both books on a day that changes books', () => {
@@ -317,6 +332,36 @@ describe('/reading', () => {
     expect(html).not.toContain(readingOf(plan, 5, 'ot'));
     expect(html).toContain('跟上了');
     expect(html).toContain('只讀新約，讀完 4 天');
+  });
+
+  it('opens chapters in the translation each reader picked', async () => {
+    const { user, cookie } = await reader('王小明');
+    const friend = await reader('陳美惠');
+    await setRead(env.DB, YEAR, user.id, { part: 'ot', day: 1, done: true });
+    const before = await findReader(env.DB, YEAR, user.id);
+    expect(await (await get('/reading', cookie)).text()).toContain('/bible/414/');
+
+    const response = await post('/reading/version', { day: '3', version: 'cnv' }, cookie);
+    expect(response.headers.get('location')).toBe('/reading?day=3#day');
+    // Only the translation changes, not the ticks or when they were last updated
+    expect(await findReader(env.DB, YEAR, user.id)).toEqual({ ...before, bibleVersion: 'cnv' });
+    const html = await (await get('/reading', cookie)).text();
+    expect(html).toContain('/bible/40/');
+    expect(html).not.toContain('/bible/414/');
+    expect(await (await get('/reading', friend.cookie)).text()).toContain('/bible/414/');
+
+    // It stays after other settings are saved, and nonsense is ignored
+    await post('/reading/join', { displayName: '小明', goal: 'all', isPublic: '1' }, cookie);
+    await post('/reading/version', { day: '3', version: 'xx' }, cookie);
+    expect((await findReader(env.DB, YEAR, user.id))?.bibleVersion).toBe('cnv');
+  });
+
+  it('offers the translation only to people who joined', async () => {
+    const visitor = await (await get('/reading')).text();
+    expect(visitor).toContain('/bible/414/');
+    expect(visitor).not.toContain('id="bible-version"');
+    const response = await post('/reading/version', { day: '1', version: 'cnv' });
+    expect(response.headers.get('location')).toBe('/login?next=/reading');
   });
 
   it('ticks, cheers once, and unticks', async () => {

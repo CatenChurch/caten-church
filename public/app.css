@@ -998,6 +998,19 @@ a {
   background: var(--surface);
   text-decoration: none;
 }
+.reading-version {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin-bottom: 1rem;
+  color: var(--ink-soft);
+}
+.reading-version .form-select {
+  flex: 1 1 15rem;
+  width: auto;
+  min-height: 44px;
+}
 .reading-next {
   display: flex;
   flex-wrap: wrap;

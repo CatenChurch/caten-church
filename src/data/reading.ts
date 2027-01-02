@@ -4,6 +4,7 @@ import { toCsv } from '../csv';
 import { profiles, readingMembers, users } from '../db/schema';
 import { formatDateTime } from '../format';
 import type { Plan } from '../reading/plan';
+import type { BibleVersion } from '../reading/versions';
 import {
   countRead,
   emptyProgress,
@@ -91,6 +92,16 @@ export async function setRead(
     .where(isReader(year, userId))
     .returning();
   return row;
+}
+
+/** Which translation the chapter links open. Not progress, so the last-updated time stays. */
+export async function setBibleVersion(
+  d1: D1Database,
+  year: number,
+  userId: number,
+  bibleVersion: BibleVersion,
+) {
+  await drizzle(d1).update(readingMembers).set({ bibleVersion }).where(isReader(year, userId));
 }
 
 const union = (a: string, b: string) =>
