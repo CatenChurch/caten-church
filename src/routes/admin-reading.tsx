@@ -1,6 +1,6 @@
 import type { Hono } from 'hono';
 import type { Child } from 'hono/jsx';
-import { getSettings, setFlash, type AppContext, type AppEnv } from '../app';
+import { getSettings, requireAdmin, setFlash, type AppContext, type AppEnv } from '../app';
 import { completionOf, listAllReaders, readersCsv } from '../data/reading';
 import { findPlan, listPlans, saveDay, savePlan, setReadingYear } from '../data/reading-plans';
 import { formatDate, formatDateTime, parseId } from '../format';
@@ -241,25 +241,35 @@ export function registerReadingRoutes(admin: Hono<AppEnv>, adminPage: AdminPage)
     if (!result.ok) {
       return importPage(c, { year: String(year), text, errors: result.errors, status: 422 });
     }
-    const userId = c.get('user')!.id;
+    const userId = requireAdmin(c).id;
     await savePlan(c.env.DB, { year, readings: result.readings, userId });
     setFlash(c, 'notice', `已儲存 ${year} 年進度表，共 ${daysInYear(year)} 天`);
     return c.redirect(`/admin/reading/${year}`);
   });
 
-  for (const action of ['open', 'close'] as const) {
-    admin.post(`/reading/:year/${action}`, async (c) => {
-      const plan = await load(c);
-      if (!plan) return c.notFound();
-      const { readingYear: current } = await getSettings(c);
-      const year = String(plan.year);
-      // Closing a year that is no longer the open one must not close the current one
-      const next = action === 'open' ? year : current === year ? '' : current;
-      await setReadingYear(c.env.DB, { current, next, userId: c.get('user')!.id });
-      setFlash(c, 'notice', `${year} 讀經計畫已${action === 'open' ? '開放' : '關閉'}`);
-      return c.redirect('/admin/reading');
+  async function setPlanOpen(
+    c: AppContext,
+    nextFor: (year: string, current: string) => string,
+    verb: '開放' | '關閉',
+  ) {
+    const plan = await load(c);
+    if (!plan) return c.notFound();
+    const { readingYear: current } = await getSettings(c);
+    const year = String(plan.year);
+    await setReadingYear(c.env.DB, {
+      current,
+      next: nextFor(year, current),
+      userId: requireAdmin(c).id,
     });
+    setFlash(c, 'notice', `${year} 讀經計畫已${verb}`);
+    return c.redirect('/admin/reading');
   }
+
+  admin.post('/reading/:year/open', (c) => setPlanOpen(c, (year) => year, '開放'));
+  // Closing a year that is no longer the open one must not close the current one
+  admin.post('/reading/:year/close', (c) =>
+    setPlanOpen(c, (year, current) => (current === year ? '' : current), '關閉'),
+  );
 
   admin.get('/reading/:year', async (c) => {
     const plan = await load(c);
@@ -365,7 +375,7 @@ export function registerReadingRoutes(admin: Hono<AppEnv>, adminPage: AdminPage)
       ];
       return dayPage(c, { year, day, values, errors, status: 422 });
     }
-    await saveDay(c.env.DB, { year, day, reading: [ot, nt], userId: c.get('user')!.id });
+    await saveDay(c.env.DB, { year, day, reading: [ot, nt], userId: requireAdmin(c).id });
     setFlash(c, 'notice', `已更新 ${dayLabel(year, day)}：${ot}、${nt}`);
     return c.redirect(`/admin/reading/${year}`);
   });

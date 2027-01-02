@@ -54,6 +54,9 @@ describe('reading the church’s own notation', () => {
     ['可三 7 〜35', 'nt', '馬可福音 3:7–35'],
     ['約壹二 28〜三 10 上', 'nt', '約翰一書 2:28–3:10上'],
     ['猶 1～25', 'nt', '猶大書 1–25 節'],
+    ['猶一', 'nt', '猶大書 1'],
+    ['猶大書 1', 'nt', '猶大書 1'],
+    ['猶大書', 'nt', '猶大書 1'],
     ['馬太福音 5:1-16', 'nt', '馬太福音 5:1–16'],
   ] as const)('%s', (text, part, expected) => {
     expect(normalizeReading(text, part)).toBe(expected);
@@ -62,6 +65,13 @@ describe('reading the church’s own notation', () => {
   it.each([
     ['a book of the other testament', '太一 1〜25', 'ot'],
     ['a chapter the book does not have', '創五一 1〜5', 'ot'],
+    ['a second chapter on a one-chapter book', '猶 2', 'nt'],
+    ['a lone verse on a one-chapter book', '猶 1 節', 'nt'],
+    ['a chapter suffix on a one-chapter verse range', '猶 1〜25 章', 'nt'],
+    ['a verse suffix on a multi-chapter range', '創 1–2 節', 'ot'],
+    ['a half-verse marker on whole chapters', '詩七上〜十', 'ot'],
+    ['a malformed Chinese numeral', '詩一百二五', 'ot'],
+    ['a trailing dash on whole chapters', '詩 7–', 'ot'],
     ['an end before the start', '創三 1〜二 5', 'ot'],
     ['verses in the wrong order', '創三 9〜5', 'ot'],
     ['no end verse', '創三 1〜', 'ot'],

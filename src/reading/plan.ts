@@ -1,4 +1,5 @@
-import { BOOK_BY_NAME, BOOKS } from './books';
+import { BOOKS, type Book } from './books';
+import { parsePassage } from './passage';
 
 /** 一天的 [舊約, 新約] 經文，例如 `['創世記 1:1–2:25', '馬太福音 1:1–25']`。 */
 export type Reading = readonly [ot: string, nt: string];
@@ -33,12 +34,19 @@ export function dateOfDay(year: number, day: number) {
   };
 }
 
+function requirePassage(reading: string) {
+  const passage = parsePassage(reading);
+  if (!passage) throw new RangeError(`invalid stored reading: ${reading}`);
+  return passage;
+}
+
 /** 經文橫跨的書卷；多半一卷，換卷那天可能兩卷（`列王紀上 22:51–列王紀下 2:18`）。 */
 export function booksOf(reading: string) {
-  return reading
-    .split('–')
-    .map((side) => side.split(' ')[0] ?? '')
-    .filter((name) => BOOK_BY_NAME.has(name));
+  const passage = requirePassage(reading);
+  if (passage.kind === 'chapters') return [passage.book.name];
+  return passage.startBook === passage.endBook
+    ? [passage.startBook.name]
+    : [passage.startBook.name, passage.endBook.name];
 }
 
 export function buildPlan(year: number, readings: readonly Reading[]): Plan {
@@ -47,13 +55,13 @@ export function buildPlan(year: number, readings: readonly Reading[]): Plan {
     throw new RangeError(`${year} needs ${days} days of readings, got ${readings.length}`);
   }
   const bookDays = new Map<string, number[]>();
-  readings.forEach((reading, i) => {
+  for (const [i, reading] of readings.entries()) {
     for (const book of new Set(reading.flatMap(booksOf))) {
       const list = bookDays.get(book);
       if (list) list.push(i + 1);
       else bookDays.set(book, [i + 1]);
     }
-  });
+  }
   const months = Array.from({ length: 12 }, (_, i) => {
     const first = Math.round((Date.UTC(year, i, 1) - Date.UTC(year, 0, 1)) / DAY_MS) + 1;
     const length = new Date(Date.UTC(year, i + 1, 0)).getUTCDate();
@@ -78,29 +86,28 @@ export interface Chapter {
   url: string;
 }
 
-function chapterOf(book: string, chapter: number): Chapter {
+function chapterOf(book: Book, chapter: number): Chapter {
   return {
-    book,
+    book: book.name,
     chapter,
-    label: `第 ${chapter} ${book === '詩篇' ? '篇' : '章'}`,
+    label: `第 ${chapter} ${book.name === '詩篇' ? '篇' : '章'}`,
     // 新標點和合本，上帝版（繁體）
-    url: `https://www.bible.com/bible/414/${BOOK_BY_NAME.get(book)?.code}.${chapter}.CUNP-${encodeURIComponent('上帝')}`,
+    url: `https://www.bible.com/bible/414/${book.code}.${chapter}.CUNP-${encodeURIComponent('上帝')}`,
   };
 }
 
 /** 這段經文要讀的每一章，依序。跨書卷時前一卷只到起始那一章（匯入時會檢查那是最後一章）。 */
 export function chaptersOf(reading: string): Chapter[] {
-  const [first = '', last = first] = booksOf(reading);
-  // 「猶大書 1–25 節」只有一章，數字是節
-  if (reading.endsWith('節')) return [chapterOf(first, 1)];
-  const [from = '', to = ''] = reading.split('–');
-  const start = Number(/ (\d+)/.exec(from)?.[1] ?? 1);
-  // 結尾沒有冒號時：「1:1–25」的 25 是節，「詩篇 7–10」的 10 是篇
-  const endsOnChapter = to.includes(':') || !from.includes(':');
-  const end = endsOnChapter ? Number(/(\d+)(?::|$)/.exec(to)?.[1] ?? start) : start;
-  const run = (book: string, a: number, b: number) =>
+  const passage = requirePassage(reading);
+  const run = (book: Book, a: number, b: number) =>
     Array.from({ length: b - a + 1 }, (_, i) => chapterOf(book, a + i));
-  return first === last ? run(first, start, end) : [chapterOf(first, start), ...run(last, 1, end)];
+  if (passage.kind === 'chapters') return run(passage.book, passage.start, passage.end);
+  return passage.startBook === passage.endBook
+    ? run(passage.startBook, passage.startChapter, passage.endChapter)
+    : [
+        chapterOf(passage.startBook, passage.startChapter),
+        ...run(passage.endBook, 1, passage.endChapter),
+      ];
 }
 
 /** 全年都沒排到的章，給後台提醒用，例如 `['列王紀下 25']`。 */

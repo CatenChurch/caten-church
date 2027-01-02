@@ -73,10 +73,13 @@ interface OffTrack {
 }
 export type Pace = OnTrack | OffTrack;
 
-/** 和教會的進度比：今天以前都讀完就算跟上，今天還沒讀不算落後。 */
+/** 和教會的進度比：今天以前都讀完就算跟上，今天還沒讀不算落後；今天也讀完且多讀才算超前。 */
 export function paceOf(reader: ReaderProgress, today: number): Pace {
   const behind = missedDays(reader, today).length;
   if (behind > 0) return { kind: 'behind', days: behind };
+  if (today >= 1 && today <= reader.ot.length && !isDayDone(reader, today)) {
+    return { kind: 'on-track' };
+  }
   const ahead = range(today + 1, reader.ot.length).filter(
     (day) => day >= 1 && isDayDone(reader, day),
   ).length;

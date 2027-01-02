@@ -41,6 +41,13 @@ export const viewState = (c: AppContext): ViewState => ({
   flash: c.get('flash'),
 });
 
+/** The signed-in admin; throws if an /admin route was reached without the admin guard. */
+export function requireAdmin(c: AppContext): CurrentUser {
+  const user = c.get('user');
+  if (!user || !user.isAdmin) throw new Error('admin route reached without an admin user');
+  return user;
+}
+
 const FLASH_COOKIE = 'flash';
 
 /** Shows `message` once, on the next page the visitor loads (used with redirects). */

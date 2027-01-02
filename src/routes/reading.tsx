@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { raw } from 'hono/html';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { z } from 'zod';
 import { getSettings, setFlash, viewState, type AppContext, type AppEnv } from '../app';
 import {
   findReader,
@@ -57,6 +58,7 @@ async function openPlan(c: AppContext) {
 // --- One-time encouragement, shown on the page after a tick ---
 
 const CHEER_COOKIE = 'reading_cheer';
+const cheerSchema = z.object({ title: z.string(), text: z.string() });
 
 function setCheer(c: AppContext, cheer: Cheer) {
   setCookie(c, CHEER_COOKIE, JSON.stringify(cheer), {
@@ -73,21 +75,12 @@ function takeCheer(c: AppContext): Cheer | null {
   if (!value) return null;
   deleteCookie(c, CHEER_COOKIE, { path: '/reading' });
   try {
-    const cheer: unknown = JSON.parse(value);
-    if (
-      typeof cheer === 'object' &&
-      cheer !== null &&
-      'title' in cheer &&
-      'text' in cheer &&
-      typeof cheer.title === 'string' &&
-      typeof cheer.text === 'string'
-    ) {
-      return { title: cheer.title, text: cheer.text };
-    }
+    const parsed = cheerSchema.safeParse(JSON.parse(value));
+    return parsed.success ? parsed.data : null;
   } catch {
     // A malformed cookie only costs the visitor the message
+    return null;
   }
-  return null;
 }
 
 /** Works without JavaScript as an open dialog; the script only adds the backdrop and Esc. */
@@ -275,18 +268,19 @@ function MyProgress(props: { plan: Plan; reader: ReaderProgress; today: number }
   );
 }
 
-const PACE_TEXT: Record<Pace['kind'], (days: number) => string> = {
-  behind: (days) => `還差 ${days} 天`,
-  ahead: (days) => `超前 ${days} 天`,
-  'on-track': () => '跟上了',
-};
+function paceText(pace: Pace): string {
+  switch (pace.kind) {
+    case 'on-track':
+      return '跟上了';
+    case 'behind':
+      return `還差 ${pace.days} 天`;
+    case 'ahead':
+      return `超前 ${pace.days} 天`;
+  }
+}
 
 function PaceBadge({ pace }: { pace: Pace }) {
-  return (
-    <span class={`reading-pace is-${pace.kind}`}>
-      {PACE_TEXT[pace.kind](pace.kind === 'on-track' ? 0 : pace.days)}
-    </span>
-  );
+  return <span class={`reading-pace is-${pace.kind}`}>{paceText(pace)}</span>;
 }
 
 /** The member first, then the others in the order they joined: who keeps up, not a ranking. */

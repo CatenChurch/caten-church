@@ -114,6 +114,11 @@ describe('the 2027 plan', () => {
   it('knows both books on a day that changes books', () => {
     expect(booksOf('列王紀上 22:51–列王紀下 2:18')).toEqual(['列王紀上', '列王紀下']);
   });
+
+  it('fails fast when a stored reading is invalid', () => {
+    expect(() => chaptersOf('不存在的書 1:1–5')).toThrow(RangeError);
+    expect(() => booksOf('不存在的書 1:1–5')).toThrow(RangeError);
+  });
 });
 
 describe('leap years', () => {
@@ -149,6 +154,7 @@ describe('progress rules', () => {
   it('compares a reader with the church', () => {
     expect(paceOf(readDays(1, 3), 5)).toEqual({ kind: 'behind', days: 2 });
     expect(paceOf(readDays(1, 2, 3, 4), 5)).toEqual({ kind: 'on-track' });
+    expect(paceOf(readDays(1, 2, 3, 4, 6), 5)).toEqual({ kind: 'on-track' });
     expect(paceOf(readDays(1, 2, 3, 4, 5, 6, 7), 5)).toEqual({ kind: 'ahead', days: 2 });
   });
 
