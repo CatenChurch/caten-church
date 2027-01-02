@@ -1,9 +1,10 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { toCsv } from '../csv';
 import { profiles, readingMembers, users } from '../db/schema';
 import { formatDateTime } from '../format';
 import type { Plan } from '../reading/plan';
+import { DEFAULT_BIBLE_VERSION, resolveBibleVersion, type BibleVersion } from '../reading/versions';
 import {
   countRead,
   emptyProgress,
@@ -54,16 +55,32 @@ export function listPublicReaders(d1: D1Database, year: number) {
     .orderBy(asc(readingMembers.createdAt), asc(readingMembers.userId));
 }
 
-/** Joins the plan, or changes the name, goal and visibility of someone who already has. */
+/**
+ * Joins the plan, or changes the name, goal and visibility of someone who already has.
+ * A returning reader joining a new year keeps their most recently chosen Bible translation.
+ */
 export async function saveReader(
   d1: D1Database,
   plan: Plan,
   userId: number,
   input: Pick<Reader, 'displayName' | 'goal' | 'isPublic'>,
 ) {
-  await drizzle(d1)
+  const db = drizzle(d1);
+  const [previous] = await db
+    .select({ bibleVersion: readingMembers.bibleVersion })
+    .from(readingMembers)
+    .where(eq(readingMembers.userId, userId))
+    .orderBy(desc(readingMembers.year))
+    .limit(1);
+  await db
     .insert(readingMembers)
-    .values({ year: plan.year, userId, ...emptyProgress(plan.days), ...input })
+    .values({
+      year: plan.year,
+      userId,
+      bibleVersion: resolveBibleVersion(previous?.bibleVersion),
+      ...emptyProgress(plan.days),
+      ...input,
+    })
     .onConflictDoUpdate({
       target: [readingMembers.year, readingMembers.userId],
       set: { ...input, updatedAt: new Date().toISOString() },
@@ -93,12 +110,31 @@ export async function setRead(
   return row;
 }
 
+/**
+ * Which translation the chapter links open. Not progress, so the last-updated time stays.
+ * Returns false if the user has not joined this year's plan.
+ */
+export async function setBibleVersion(
+  d1: D1Database,
+  year: number,
+  userId: number,
+  bibleVersion: BibleVersion,
+): Promise<boolean> {
+  const [row] = await drizzle(d1)
+    .update(readingMembers)
+    .set({ bibleVersion })
+    .where(isReader(year, userId))
+    .returning({ userId: readingMembers.userId });
+  return row !== undefined;
+}
+
 const union = (a: string, b: string) =>
   [...a].map((bit, i) => (bit === '1' || b.charAt(i) === '1' ? '1' : '0')).join('');
 
 /**
  * Statements that carry reading progress over when two accounts are merged: a year only the old
- * account joined moves as it is; for a year both joined, whatever either has read counts.
+ * account joined moves as it is; for a year both joined, whatever either has read counts, and
+ * a non-default translation from the old account is kept if the target is still on the default.
  */
 export async function mergeReadingStatements(d1: D1Database, targetId: number, fromId: number) {
   const db = drizzle(d1);
@@ -113,9 +149,14 @@ export async function mergeReadingStatements(d1: D1Database, targetId: number, f
         .prepare('UPDATE reading_members SET user_id = ?1 WHERE user_id = ?2 AND year = ?3')
         .bind(targetId, fromId, row.year);
     }
+    const keptVersion = resolveBibleVersion(kept.bibleVersion);
+    const bibleVersion =
+      keptVersion !== DEFAULT_BIBLE_VERSION ? keptVersion : resolveBibleVersion(row.bibleVersion);
     return d1
-      .prepare('UPDATE reading_members SET ot = ?1, nt = ?2 WHERE user_id = ?3 AND year = ?4')
-      .bind(union(kept.ot, row.ot), union(kept.nt, row.nt), targetId, row.year);
+      .prepare(
+        'UPDATE reading_members SET ot = ?1, nt = ?2, bible_version = ?3 WHERE user_id = ?4 AND year = ?5',
+      )
+      .bind(union(kept.ot, row.ot), union(kept.nt, row.nt), bibleVersion, targetId, row.year);
   });
 }
 

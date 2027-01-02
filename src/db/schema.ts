@@ -8,6 +8,7 @@ import {
   text,
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
+import { BIBLE_VERSION_KEYS, DEFAULT_BIBLE_VERSION } from '../reading/versions';
 
 /** All timestamps are UTC ISO-8601 text (`2026-11-17T03:00:00.000Z`), so they compare as strings. */
 const now = sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
@@ -169,6 +170,10 @@ export const readingMembers = sqliteTable(
     goal: text('goal', { enum: ['all', 'ot', 'nt'] })
       .notNull()
       .default('all'),
+    /** Which translation the chapter links open in YouVersion. */
+    bibleVersion: text('bible_version', { enum: BIBLE_VERSION_KEYS })
+      .notNull()
+      .default(DEFAULT_BIBLE_VERSION),
     /** Off = hidden from the other readers; admins still see it, to certify the year's readers. */
     isPublic: bool('is_public').notNull().default(true),
     ot: text('ot').notNull(),

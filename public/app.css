@@ -998,6 +998,31 @@ a {
   background: var(--surface);
   text-decoration: none;
 }
+.reading-version {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  margin-bottom: 1rem;
+  color: var(--ink-soft);
+}
+.reading-version .controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+.reading-version .form-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  min-height: 44px;
+}
+.reading-version .btn {
+  flex: none;
+  white-space: nowrap;
+}
 .reading-next {
   display: flex;
   flex-wrap: wrap;
