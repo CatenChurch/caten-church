@@ -1,6 +1,8 @@
 import { and, asc, count, eq, like, or, sql, type SQL } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { profiles, users } from '../db/schema';
+import { toCsv } from '../csv';
+import { mergeReadingStatements } from './reading';
 
 export const MEMBERS_PER_PAGE = 25;
 
@@ -133,8 +135,8 @@ export async function setEmail(d1: D1Database, id: number, email: string | null)
  * Folds the account `fromId` into `targetId` and deletes it. Used when one person ended up
  * with two accounts, e.g. an old email/password account and a new one made by signing in
  * with LINE. The target keeps its own profile if it has one; otherwise it takes the other's.
- * Ways to sign in move over. The target does
- * not become an admin through a merge.
+ * Ways to sign in and reading progress move over. The target does not become an admin through
+ * a merge.
  */
 export async function mergeMembers(d1: D1Database, targetId: number, fromId: number) {
   if (targetId === fromId) throw new Error('cannot merge a member into itself');
@@ -151,6 +153,7 @@ export async function mergeMembers(d1: D1Database, targetId: number, fromId: num
       d1.prepare('UPDATE profiles SET user_id = ?1 WHERE user_id = ?2').bind(targetId, fromId),
     );
   }
+  statements.push(...(await mergeReadingStatements(d1, targetId, fromId)));
   // Deleting the old account also removes its sessions and whatever was not moved
   statements.push(d1.prepare('DELETE FROM users WHERE id = ?1').bind(fromId));
   if (!target.email && from.email) {
@@ -183,18 +186,9 @@ const CSV_COLUMNS: [string, (m: Member) => string | number | null][] = [
   ['地址', (m) => m.address],
 ];
 
-function csvCell(value: string | number | null) {
-  let text = value === null ? '' : String(value);
-  // A leading = + - @ would run as a formula when the file is opened in a spreadsheet
-  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
-  return `"${text.replace(/"/g, '""')}"`;
-}
-
-/** CSV with a byte-order mark so Excel reads the Chinese text as UTF-8. */
 export function membersCsv(rows: Member[]) {
-  const lines = [
-    CSV_COLUMNS.map(([header]) => csvCell(header)).join(','),
-    ...rows.map((row) => CSV_COLUMNS.map(([, get]) => csvCell(get(row))).join(',')),
-  ];
-  return `﻿${lines.join('\r\n')}\r\n`;
+  return toCsv(
+    CSV_COLUMNS.map(([header]) => header),
+    rows.map((row) => CSV_COLUMNS.map(([, get]) => get(row))),
+  );
 }

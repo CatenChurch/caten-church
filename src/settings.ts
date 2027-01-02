@@ -37,6 +37,8 @@ export const DEFAULT_SETTINGS = {
   gaMeasurementId: '',
   /** 年度行事曆的 iCal（.ics）網址；留空就不顯示「行事曆」頁。 */
   calendarIcsUrl: '',
+  /** 開放中的讀經計畫年份，在後台「讀經計畫」切換；空的就不顯示「讀經」頁。 */
+  readingYear: '',
   /** 服事邀請寫進的 Google 行事曆 ID；留空＝後台連結的帳號的主要行事曆。 */
   scheduleCalendarId: '',
   /** 留空就是整天的活動（跟之前手動發的邀請一樣）。 */

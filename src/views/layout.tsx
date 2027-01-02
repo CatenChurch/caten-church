@@ -14,7 +14,15 @@ export interface Crumb {
 }
 
 export type NavKey =
-  'weeklies' | 'calendar' | 'schedules' | 'albums' | 'about' | 'contact' | 'tithing' | 'account';
+  | 'weeklies'
+  | 'reading'
+  | 'calendar'
+  | 'schedules'
+  | 'albums'
+  | 'about'
+  | 'contact'
+  | 'tithing'
+  | 'account';
 
 export interface PageProps {
   settings: Settings;
@@ -44,6 +52,7 @@ interface NavItem {
 
 const NAV: NavItem[] = [
   { key: 'weeklies', label: '週報', href: '/weeklies' },
+  { key: 'reading', label: '讀經', href: '/reading', needs: 'readingYear' },
   { key: 'calendar', label: '行事曆', href: '/calendar', needs: 'calendarIcsUrl' },
   { key: 'schedules', label: '服事表', href: '/schedules' },
   { key: 'albums', label: '相簿', href: '/albums' },
